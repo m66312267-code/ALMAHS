@@ -316,7 +316,7 @@ function render(){
   view.replaceChildren();
   pages[page]();
   if(db.site.color)root.style.setProperty("--accent",db.site.color);
-  document.querySelectorAll("#nav button").forEach(b=>{b.removeAttribute("aria-current");b.textContent=b.dataset[root.lang]});
+  document.querySelectorAll("#nav button").forEach(b=>{b.removeAttribute("aria-current");(b.querySelector("span")||b).textContent=b.dataset[root.lang]});
   view.querySelectorAll(".card,.hero-visual").forEach((c,i)=>{
     if(!matchMedia("(prefers-reduced-motion: reduce)").matches)c.animate([{opacity:0,translate:"0 24px"},{opacity:1,translate:"0 0"}],{duration:500,delay:i*50,easing:"ease-out",fill:"backwards"});
   });
