@@ -92,6 +92,24 @@ const fileCard=f=>{
   add(actions,link(T("فتح","Open"),open,"open","file-btn"));
   if(f.path)add(actions,link(T("تنزيل","Download"),f.url,"down","file-btn main"));
   box.firstChild.after(actions);
+  // Each subject gets its own color so the eye catches it
+  if(page!=="subjects"){
+    const sub=el("div",null,"file-meta"),tag=el("span",f.subject,"subject-tag");
+    tag.style.setProperty("--hue",(f.subject_id*67+190)%360);
+    add(sub,tag,el("span",f.type,"muted"));
+    box.firstChild.querySelector("div").replaceWith(sub);
+  }
+  if(page==="admin"){
+    const pin=el("button",f.featured?"★ ظاهر في الرئيسية":"☆ اعرضه في الرئيسية",f.featured?"primary":"");
+    pin.onclick=async()=>{
+      try{
+        const rows=await ok(sb.from("files").update({featured:!f.featured}).eq("id",f.id).select());
+        if(!rows.length)return toast("متحفظش، راجع صلاحية التعديل على جدول files");
+        await refresh("اتحفظ");
+      }catch(e){failed(e)}
+    };
+    actions.after(pin);
+  }
   return box;
 };
 
@@ -155,7 +173,9 @@ const pages={
       box.onclick=()=>{page="subjects";subject=next.subject;kind=null;render()};
       add(view,box);
     }else add(view,empty(T("مفيش امتحانات متسجلة لسه.","No exams yet.")));
-    add(view,el("h2",T("آخر الإعلانات","Announcements")),...(db.news.length?db.news.slice(-3).reverse().map(newsCard):[empty("مفيش إعلانات.")]),el("h2",T("أحدث الملفات","Latest files")),...(db.files.length?db.files.slice(-3).reverse().map(fileCard):[empty("مفيش ملفات لسه.")]));
+    add(view,el("h2",T("آخر الإعلانات","Announcements")),...(db.news.length?db.news.slice(-3).reverse().map(newsCard):[empty("مفيش إعلانات.")]));
+    const picked=db.files.filter(f=>f.featured).reverse();
+    if(picked.length)add(view,el("h2",T("أحدث الملفات","Latest files")),...picked.map(fileCard));
   },
   subjects(){
     if(!subject){
@@ -182,8 +202,13 @@ const pages={
     add(view,bar,...(list.length?list.map(fileCard):[empty(T("لسه مفيش حاجة هنا.","Nothing here yet."))]));
   },
   exams(){
-    const list=upcoming();
-    add(view,el("h1",T("جدول الامتحانات","Exam schedule")),...(list.length?list.map(examCard):[empty("الجدول لسه منزلش.")]));
+    add(view,el("h1",T("الجدول","Schedule")));
+    const url=db.site.schedule;
+    if(!url){add(view,empty(T("الجدول لسه منزلش.","No schedule yet.")));return}
+    const zoom=el("a",null,"schedule"),img=el("img");
+    img.src=url;img.alt=T("صورة الجدول","Schedule image");zoom.href=url;zoom.target="_blank";zoom.rel="noopener";
+    add(zoom,img);
+    add(view,zoom,link(T("تنزيل الجدول","Download schedule"),url+"?download=schedule"+url.slice(url.lastIndexOf(".")),"down","file-btn main schedule-down"));
   },
   admin(){
     if(!signedIn){
@@ -255,10 +280,38 @@ const pages={
     const list=el("div");add(list,...(db[tab].length?db[tab].map(make):[empty("مفيش حاجة مضافة لسه.")]));
     const search=el("input");search.type="search";search.placeholder="ابحث...";search.setAttribute("aria-label","بحث");
     search.oninput=()=>{const q=search.value.toLowerCase();[...list.children].forEach(c=>c.hidden=!c.textContent.toLowerCase().includes(q))};
+    if(tab==="exams")add(view,scheduleBox(),el("h2","مواعيد العداد"));
     add(view,forms[tab](),search,list);
   }
 };
 
+// The schedule image lives in storage; its link is saved in site.schedule
+async function saveSchedule(url){
+  const old=db.site.schedule;
+  const rows=await ok(sb.from("site").update({schedule:url}).eq("id",1).select());
+  if(!rows.length)await insert("site",{id:1,schedule:url});
+  if(old)await removeFiles([old.split("/").pop()]);
+}
+function scheduleBox(){
+  const box=el("div",null,"card"),input=el("input");
+  input.type="file";input.accept="image/*";input.setAttribute("aria-label","صورة الجدول");
+  add(box,el("h2","صورة الجدول"),input);
+  input.onchange=async()=>{
+    const file=input.files[0];if(!file)return;
+    input.disabled=true;
+    try{
+      const path="schedule-"+Date.now()+(file.name.match(/\.[a-z0-9]+$/i)||[".jpg"])[0];
+      await ok(sb.storage.from("files").upload(path,file));
+      await saveSchedule(sb.storage.from("files").getPublicUrl(path).data.publicUrl);
+      await refresh("الجدول اترفع");
+    }catch(e){failed(e);input.disabled=false}
+  };
+  if(db.site.schedule){
+    const img=el("img");img.src=db.site.schedule;img.alt="الجدول الحالي";img.className="schedule-preview";
+    add(box,img,confirmButton("مسح صورة الجدول",async()=>{try{await saveSchedule(null);await refresh("اتمسح")}catch(e){failed(e)}}));
+  }
+  return box;
+}
 function render(){
   view.replaceChildren();
   pages[page]();
