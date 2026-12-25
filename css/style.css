@@ -575,3 +575,11 @@ main .card.file{flex-wrap:wrap}
 .schedule img,.schedule-preview{display:block;max-width:100%;height:auto;border-radius:var(--radius);border:1px solid var(--border)}
 .schedule-preview{max-height:220px;margin:12px 0}
 main .schedule-down{display:inline-flex;align-items:center;justify-content:center;width:48px;height:48px;border-radius:12px}
+
+/* Phones: name on its own line, buttons underneath */
+@media(max-width:640px){
+  main .card.file>div:first-child{flex:1 1 100%}
+  main .card.file>.file-actions{margin-inline-start:auto}
+}
+.file-meta .subject-tag,.file-meta .muted{white-space:nowrap}
+main .card.file>div:first-child{overflow-wrap:break-word}
