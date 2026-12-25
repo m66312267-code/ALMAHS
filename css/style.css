@@ -516,3 +516,12 @@ main .app-nav button[aria-pressed="true"]{background:var(--accent);color:var(--a
 
 .login{max-width:380px;margin:40px auto}
 button:disabled{opacity:.5}
+
+.greet{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:20px}
+.greet h1{font-size:clamp(1.6rem,6vw,2.8rem);margin:0}
+.greet-paw{font-size:2.8rem}
+main button.next-exam{display:flex;align-items:center;gap:20px;width:100%;text-align:start;padding:22px;border-color:var(--accent);background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 28%,var(--surface)),var(--surface))}
+main button.next-exam.soon{border-color:var(--accent-2);background:linear-gradient(135deg,color-mix(in srgb,var(--accent-2) 28%,var(--surface)),var(--surface))}
+.next-exam i{flex-shrink:0;display:grid;place-items:center;width:96px;height:96px;border-radius:22px;background-color:var(--surface-2);background-size:cover;background-position:center;font-size:2.6rem;font-style:normal}
+.next-exam strong,.next-exam b,.next-exam span span{display:block}
+.next-exam strong{font-size:1.3rem}.next-exam b{font-size:2.2rem;line-height:1.5}

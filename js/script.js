@@ -105,19 +105,21 @@ function form(title,fields,onSubmit){
 
 const pages={
   home(){
-    const hero=el("section",null,"hero-row"),text=el("div"),title=el("h1");
-    add(title,el("span",db.site.title1),el("br"),el("span",db.site.title2,"grad-text"));
-    const go=el("button",T("تصفح المواد","Browse subjects"),"primary");go.onclick=()=>{page="subjects";render()};
-    add(text,title,el("p",db.site.intro,"muted"),el("br"),go);
-    const art_=el("div",null,"hero-visual");
-    art_.innerHTML='<svg viewBox="0 0 320 320" role="img" aria-label="طب بيطري"><circle cx="160" cy="160" r="150" class="ring"/><g class="paw"><ellipse cx="92" cy="128" rx="24" ry="32"/><ellipse cx="135" cy="86" rx="24" ry="34"/><ellipse cx="190" cy="86" rx="24" ry="34"/><ellipse cx="232" cy="128" rx="24" ry="32"/><path d="M162 138c38 0 72 44 68 76-4 30-38 20-68 20s-64 10-68-20c-4-32 30-76 68-76z"/></g><path class="pulse" d="M22 190h82l14-30 22 62 22-80 18 48h118"/></svg>';
-    add(view,add(hero,text,art_));
+    const h=new Date().getHours();
+    const hello=h>=5&&h<12?T("صباح الخير يا دكتور","Good morning, doctor"):T("مساء الخير يا دكتور","Good evening, doctor");
+    const date=new Date().toLocaleDateString(root.lang==="ar"?"ar-EG":"en-GB",{weekday:"long",day:"numeric",month:"long"});
+    add(view,add(el("div",null,"greet"),add(el("div"),el("h1",hello),el("p",date+" · "+db.site.title1+" "+db.site.title2,"muted")),el("span","🐾","greet-paw")));
     const next=upcoming()[0];
     if(next){
       const left=Math.round((day(next.date)-today())/864e5);
-      add(view,add(el("div",null,"card hero"),el("span","أقرب امتحان: "+next.subject),el("b",left?"باقي "+left+" يوم":"النهارده"),el("span",nice(next.date))));
-    }else add(view,empty("مفيش امتحانات متسجلة لسه."));
-    add(view,el("h2","آخر الإعلانات"),...(db.news.length?db.news.slice(-3).reverse().map(newsCard):[empty("مفيش إعلانات.")]),el("h2","أحدث الملفات"),...(db.files.length?db.files.slice(-3).reverse().map(fileCard):[empty("مفيش ملفات لسه.")]));
+      const sub=db.subjects.find(x=>x.name===next.subject);
+      const count=left===0?T("النهارده","Today"):left===1?T("بكرة","Tomorrow"):T("باقي "+left+(left<=10&&left>2?" أيام":" يوم"),left+" days left");
+      const box=el("button",null,"card next-exam"+(left<=3?" soon":""));
+      add(box,art(sub),add(el("span"),el("span",T("الامتحان الجاي","Next exam")),el("strong",root.lang==="ar"?sub.ar:sub.name),el("b",count),el("span",next.kind+" · "+nice(next.date))));
+      box.onclick=()=>{page="subjects";subject=next.subject;render()};
+      add(view,box);
+    }else add(view,empty(T("مفيش امتحانات متسجلة لسه.","No exams yet.")));
+    add(view,el("h2",T("آخر الإعلانات","Announcements")),...(db.news.length?db.news.slice(-3).reverse().map(newsCard):[empty("مفيش إعلانات.")]),el("h2",T("أحدث الملفات","Latest files")),...(db.files.length?db.files.slice(-3).reverse().map(fileCard):[empty("مفيش ملفات لسه.")]));
   },
   subjects(){
     if(!subject){
