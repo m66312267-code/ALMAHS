@@ -6,6 +6,11 @@
 <title>دفعة أولى بيطري</title>
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;700&family=Tajawal:wght@400;500;700&family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&family=JetBrains+Mono&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/style.css?v=15">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-title" content="بيطري">
+<meta name="theme-color" content="#000000">
 </head>
 <body>
 <div class="bg-grid"></div>
@@ -70,5 +75,12 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="js/script.js?v=15"></script>
+<button type="button" id="installApp" hidden style="position:fixed;z-index:50;bottom:80px;inset-inline-start:16px;padding:12px 20px;border:0;border-radius:999px;background:var(--accent);color:var(--accent-contrast);font:700 .9rem Cairo,sans-serif;cursor:pointer">ثبّت التطبيق</button>
+<script>
+(function(){var b=document.getElementById("installApp"),ask;
+addEventListener("beforeinstallprompt",function(e){e.preventDefault();ask=e;b.hidden=false});
+b.onclick=function(){b.hidden=true;ask.prompt()};
+addEventListener("appinstalled",function(){b.hidden=true});})();
+</script>
 </body>
 </html>
