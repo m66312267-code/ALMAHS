@@ -1,26 +1,27 @@
 const TYPES=["نظري","عملي","ملخصات","امتحانات سابقة"];
-const DEFAULTS=[["Anatomy","التشريح"],["Biochemistry","الكيمياء الحيوية"],["Chemistry","الكيمياء"],["Physiology","وظائف الأعضاء"],["Biology","الأحياء"],["English","اللغة الإنجليزية"],["Histology","الأنسجة"]];
-const KEY="vet-demo";
-let db={news:[],exams:[],files:[]};
-try{db=JSON.parse(localStorage.getItem(KEY))||db}catch(e){}
-db.subjects=db.subjects||DEFAULTS.map(([name,ar])=>({name,ar,img:""}));
-db.site=db.site||{title1:"دفعة أولى",title2:"طب بيطري",intro:"جداولك وملخصاتك وإعلانات الدفعة في مكان واحد.",color:""};
+const sb=supabase.createClient("https://tlselgtyuersdrcwuouw.supabase.co","sb_publishable_vLpGMpbnDeeEn33ZUnu0tw_fEBCUeYr");
+const ADMIN=document.body.hasAttribute("data-admin");
+let db={subjects:[],files:[],exams:[],news:[],site:{}},signedIn=false;
+
+// Throws on a Supabase error so callers can show it
+async function ok(request){const {data,error}=await request;if(error)throw error;return data}
+async function load(){
+  const [subjects,files,exams,news,site]=await Promise.all(["subjects","files","exams","news","site"].map(t=>ok(sb.from(t).select("*").order("id"))));
+  const nameOf=id=>(subjects.find(x=>x.id===id)||{}).name;
+  const named=x=>({...x,subject:nameOf(x.subject_id)});
+  db={subjects,files:files.map(named),exams:exams.map(named),news,site:site[0]||{}};
+}
+async function refresh(message){await load();render();toast(message)}
+const failed=e=>{console.error(e);toast("حصلت مشكلة: "+e.message)};
+const idOf=n=>db.subjects.find(s=>s.name===n).id;
+const insert=(table,row)=>ok(sb.from(table).insert(row));
+const update=(table,id,row)=>ok(sb.from(table).update(row).eq("id",id));
+const removeRow=(table,id)=>ok(sb.from(table).delete().eq("id",id));
+const removeFiles=paths=>paths.length?ok(sb.storage.from("files").remove(paths)):null;
 const names=()=>db.subjects.map(s=>s.name);
 const arName=n=>(db.subjects.find(s=>s.name===n)||{}).ar||n;
 
-// Uploaded files are kept in IndexedDB on this device
-function store(mode,run){return new Promise((ok,no)=>{
-  const open=indexedDB.open("vet-files",1);
-  open.onupgradeneeded=()=>open.result.createObjectStore("f");
-  open.onerror=()=>no(open.error);
-  open.onsuccess=()=>{const tx=open.result.transaction("f",mode),r=run(tx.objectStore("f"));tx.oncomplete=()=>ok(r.result);tx.onerror=tx.onabort=()=>no(tx.error)};
-})}
-async function download(f){
-  const file=await store("readonly",o=>o.get(f.fid));
-  if(!file)return toast("الملف مش موجود على الجهاز ده");
-  const a=el("a");a.href=URL.createObjectURL(file);a.download=file.name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
-}
-// Shrinks a subject image so it fits in browser storage
+// Shrinks a subject image before saving it
 async function shrink(file){
   const bmp=await createImageBitmap(file),c=el("canvas"),k=Math.min(1,480/bmp.width);
   c.width=bmp.width*k;c.height=bmp.height*k;c.getContext("2d").drawImage(bmp,0,0,c.width,c.height);
@@ -39,7 +40,7 @@ function confirmButton(label,action){
   };
   return b;
 }
-let page="home",subject=null,tab="overview";
+let page=ADMIN?"admin":"home",subject=null,tab="overview";
 function toast(msg){const t=document.getElementById("toast");t.textContent=msg;t.classList.add("show");clearTimeout(t.timer);t.timer=setTimeout(()=>t.classList.remove("show"),2500)}
 const view=document.getElementById("view");
 const root=document.documentElement;
@@ -48,7 +49,6 @@ const T=(ar,en)=>root.lang==="ar"?ar:en;
 // Builds elements with textContent, so typed text is never run as HTML
 function el(tag,text,cls){const n=document.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;return n}
 function add(parent,...kids){parent.append(...kids);return parent}
-function save(){try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){toast("المساحة خلصت، صغّر الصور")}render()}
 const today=()=>new Date(new Date().toDateString());
 const day=d=>new Date(d+"T00:00");
 const nice=d=>day(d).toLocaleDateString("ar-EG",{weekday:"long",day:"numeric",month:"long"});
@@ -57,16 +57,16 @@ const empty=t=>el("p",t,"card muted");
 
 function card(title,sub,list,item,url){
   const box=el("div",null,"card row"),info=el("div");
-  const head=url||item.fid?el("a",title):el("strong",title);
-  if(item.fid){head.href="#";head.onclick=e=>{e.preventDefault();download(item)}}
+  const head=url?el("a",title):el("strong",title);
   if(url){head.href=url;head.target="_blank";head.rel="noopener"}
   add(info,head);
   if(sub)add(info,el("div",sub,"muted"));
   add(box,info);
-  if(page==="admin")add(box,confirmButton("مسح",()=>{
-    db[list].splice(db[list].indexOf(item),1);
-    if(item.fid)store("readwrite",o=>o.delete(item.fid));
-    save();toast("اتمسح");
+  if(page==="admin")add(box,confirmButton("مسح",async()=>{
+    try{
+      if(item.path)await removeFiles([item.path]);
+      await removeRow(list,item.id);await refresh("اتمسح");
+    }catch(e){failed(e)}
   }));
   return box;
 }
@@ -92,7 +92,14 @@ function form(title,fields,onSubmit){
     add(f,i);
   });
   add(f,el("button","إضافة","primary"));
-  f.onsubmit=async ev=>{ev.preventDefault();const error=await onSubmit(Object.fromEntries(new FormData(f)));if(error)return toast(error);save();toast("اتضاف")};
+  f.onsubmit=async ev=>{
+    ev.preventDefault();const button=f.querySelector("button");button.disabled=true;
+    try{
+      const error=await onSubmit(Object.fromEntries(new FormData(f)));
+      if(error)toast(error);else await refresh("اتحفظ");
+    }catch(e){failed(e)}
+    button.disabled=false;
+  };
   return f;
 }
 
@@ -132,7 +139,21 @@ const pages={
     add(view,el("h1",T("جدول الامتحانات","Exam schedule")),...(list.length?list.map(examCard):[empty("الجدول لسه منزلش.")]));
   },
   admin(){
-    add(view,el("h1",T("لوحة التحكم","Dashboard")),el("p","نسخة تجريبية: من غير تسجيل دخول، واللي بتضيفه بيتحفظ على جهازك بس.","card muted"));
+    if(!signedIn){
+      const f=el("form",null,"card login"),email=el("input"),pass=el("input");
+      email.type="email";email.placeholder="الإيميل";pass.type="password";pass.placeholder="الباسورد";
+      email.required=pass.required=true;
+      add(f,el("h2","دخول الأدمن"),email,pass,el("button","دخول","primary"));
+      f.onsubmit=async ev=>{
+        ev.preventDefault();
+        const {error}=await sb.auth.signInWithPassword({email:email.value,password:pass.value});
+        if(error)return toast("الإيميل أو الباسورد غلط");
+        await checkAdmin();render();
+      };
+      add(view,f);return;
+    }
+    const out=el("button","تسجيل خروج");out.onclick=async()=>{await sb.auth.signOut();signedIn=false;render()};
+    add(view,el("h1",T("لوحة التحكم","Dashboard")),out);
     const bar=el("div",null,"tabs");
     [["overview","نظرة عامة"],["subjects","المواد"],["settings","الإعدادات"],["files","الملفات"],["exams","الجدول"],["news","الإعلانات"]].forEach(([id,name])=>{
       const b=el("button",name,id===tab?"primary":"");b.onclick=()=>{tab=id;render()};add(bar,b);
@@ -144,7 +165,7 @@ const pages={
       add(view,k);return;
     }
     if(tab==="settings"){
-      const f=form("إعدادات الموقع",[["title1","السطر الأول","text"],["title2","السطر التاني","text"],["intro","الوصف","text"],["color","لون الموقع","color"]],v=>{db.site=v});
+      const f=form("إعدادات الموقع",[["title1","السطر الأول","text"],["title2","السطر التاني","text"],["intro","الوصف","text"],["color","لون الموقع","color"]],async v=>{await ok(sb.from("site").upsert({id:1,...v}))});
       f.querySelectorAll("input").forEach(i=>i.value=db.site[i.name]||"#6c8cff");
       f.querySelector("button").textContent="حفظ";add(view,f);return;
     }
@@ -152,32 +173,36 @@ const pages={
       const taken=n=>names().some(x=>x.toLowerCase()===n.toLowerCase());
       add(view,form("مادة جديدة",[["name","الاسم بالإنجليزي","text"],["ar","الاسم بالعربي","text"],["img","صورة المادة","file"]],async v=>{
         if(taken(v.name))return "المادة موجودة";
-        db.subjects.push({name:v.name,ar:v.ar,img:v.img.size?await shrink(v.img):""})}));
+        await insert("subjects",{name:v.name,ar:v.ar,img:v.img.size?await shrink(v.img):""})}));
       db.subjects.forEach(sub=>{
         const row=el("div",null,"card subject-edit"),ar=el("input"),img=el("input");
         ar.value=sub.ar;ar.setAttribute("aria-label","الاسم بالعربي");
-        ar.onchange=()=>{sub.ar=ar.value.trim()||sub.ar;save();toast("اتحفظ")};
+        ar.onchange=async()=>{try{await update("subjects",sub.id,{ar:ar.value.trim()||sub.ar});await refresh("اتحفظ")}catch(e){failed(e)}};
         img.type="file";img.accept="image/*";img.setAttribute("aria-label","صورة المادة");
-        img.onchange=async()=>{if(img.files[0]){sub.img=await shrink(img.files[0]);save();toast("الصورة اتغيرت")}};
-        add(row,art(sub),el("strong",sub.name),ar,img,confirmButton("مسح المادة وملفاتها",()=>{
-          db.files.filter(f=>f.subject===sub.name&&f.fid).forEach(f=>store("readwrite",o=>o.delete(f.fid)));
-          db.files=db.files.filter(f=>f.subject!==sub.name);db.exams=db.exams.filter(e=>e.subject!==sub.name);
-          db.subjects.splice(db.subjects.indexOf(sub),1);save();toast("اتمسحت")}));
+        img.onchange=async()=>{if(!img.files[0])return;try{await update("subjects",sub.id,{img:await shrink(img.files[0])});await refresh("الصورة اتغيرت")}catch(e){failed(e)}};
+        add(row,art(sub),el("strong",sub.name),ar,img,confirmButton("مسح المادة وملفاتها",async()=>{
+          try{
+            await removeFiles(db.files.filter(f=>f.subject===sub.name&&f.path).map(f=>f.path));
+            await removeRow("subjects",sub.id);await refresh("اتمسحت");
+          }catch(e){failed(e)}
+        }));
         add(view,row);
       });
       return;
     }
     const forms={
       files:()=>form("ملف أو ملخص",[["subject","المادة",null,names()],["type","القسم",null,TYPES],["title","اسم الملف","text"],["file","ارفع ملف من جهازك","file"],["url","أو حط لينك","url"]],async v=>{
-        const item={subject:v.subject,type:v.type,title:v.title};
+        const item={subject_id:idOf(v.subject),type:v.type,title:v.title};
         if(v.file.size){
-          item.fid=String(Date.now());
-          try{await store("readwrite",o=>o.put(v.file,item.fid))}catch(e){return "الملف ماترفعش"}
+          const ext=(v.file.name.match(/\.[a-z0-9]+$/i)||[""])[0];
+          item.path=Date.now()+ext;
+          await ok(sb.storage.from("files").upload(item.path,v.file));
+          item.url=sb.storage.from("files").getPublicUrl(item.path,{download:v.title+ext}).data.publicUrl;
         }else if(/^https?:\/\//i.test(v.url))item.url=v.url;
         else return "ارفع ملف أو حط لينك";
-        db.files.push(item)}),
-      exams:()=>form("امتحان",[["subject","المادة",null,names()],["kind","النوع",null,["نظري","عملي"]],["date","تاريخ الامتحان","date"]],v=>{db.exams.push(v)}),
-      news:()=>form("إعلان جديد",[["text","نص الإعلان","text"]],v=>{db.news.push(v)})
+        await insert("files",item)}),
+      exams:()=>form("امتحان",[["subject","المادة",null,names()],["kind","النوع",null,["نظري","عملي"]],["date","تاريخ الامتحان","date"]],async v=>{await insert("exams",{subject_id:idOf(v.subject),kind:v.kind,date:v.date})}),
+      news:()=>form("إعلان جديد",[["text","نص الإعلان","text"]],async v=>{await insert("news",{text:v.text})})
     };
     const make={files:fileCard,exams:examCard,news:newsCard}[tab];
     const list=el("div");add(list,...(db[tab].length?db[tab].map(make):[empty("مفيش حاجة مضافة لسه.")]));
@@ -199,7 +224,7 @@ function render(){
     c.onmousemove=e=>{const r=c.getBoundingClientRect();c.style.transform=`perspective(700px) rotateX(${(.5-(e.clientY-r.top)/r.height)*10}deg) rotateY(${((e.clientX-r.left)/r.width-.5)*10}deg)`};
     c.onmouseleave=()=>c.style.transform="";
   });
-  document.querySelector('[data-go="'+page+'"]').setAttribute("aria-current","page");
+  document.querySelector('[data-go="'+page+'"]')?.setAttribute("aria-current","page");
 }
 document.querySelectorAll("#nav button").forEach(b=>b.onclick=()=>{page=b.dataset.go;subject=null;render();scrollTo(0,0)});
 const menu=document.getElementById("menuToggle"),links=document.getElementById("nav");
@@ -209,4 +234,14 @@ const theme=document.getElementById("themeToggle");
 theme.onchange=()=>root.dataset.theme=theme.checked?"light":"dark";
 const lang=document.getElementById("langToggle");lang.textContent="EN";
 lang.onclick=()=>{root.lang=root.lang==="ar"?"en":"ar";root.dir=root.lang==="ar"?"rtl":"ltr";lang.textContent=T("EN","ع");render()};
-render();
+async function checkAdmin(){
+  const {data:{session}}=await sb.auth.getSession();
+  if(!session)return;
+  signedIn=(await sb.rpc("is_admin")).data===true;
+  if(!signedIn){await sb.auth.signOut();toast("الحساب ده مش أدمن")}
+}
+(async()=>{
+  view.append(el("p","جاري التحميل...","card muted"));
+  try{await load();if(ADMIN)await checkAdmin();render()}
+  catch(e){failed(e);view.replaceChildren(el("p","مقدرناش نوصل للبيانات. حدّث الصفحة.","card muted"))}
+})();

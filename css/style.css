@@ -513,3 +513,6 @@ main .app-nav button[aria-pressed="true"]{background:var(--accent);color:var(--a
 .paw{fill:var(--accent);opacity:.9}
 .pulse{fill:none;stroke:var(--accent-2);stroke-width:5;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:600;animation:beat 3s linear infinite}
 @keyframes beat{from{stroke-dashoffset:600}60%,to{stroke-dashoffset:0}}
+
+.login{max-width:380px;margin:40px auto}
+button:disabled{opacity:.5}
