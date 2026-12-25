@@ -84,11 +84,11 @@ function form(title,fields,onSubmit){
   add(f,el("h2",title));
   fields.forEach(([name,label,type,options])=>{
     const i=el(options?"select":"input");
-    i.name=name;i.required=!["url","file","img"].includes(name);i.setAttribute("aria-label",label);
+    i.name=name;i.required=!["url","file","img","time"].includes(name);i.setAttribute("aria-label",label);
     if(options)options.forEach(o=>add(i,el("option",o)));
     else{i.type=type;i.placeholder=label;if(name==="img")i.accept="image/*"}
     if(type==="file")add(f,el("div",label,"muted"));
-    if(type==="date")add(f,el("div",label,"muted"));
+    if(type==="date"||type==="time")add(f,el("div",label,"muted"));
     add(f,i);
   });
   add(f,el("button","إضافة","primary"));
@@ -103,19 +103,39 @@ function form(title,fields,onSubmit){
   return f;
 }
 
+// Live countdown; stops itself once the box leaves the page
+function countdown(target){
+  const box=el("span",null,"timer"),units=[T("يوم","days"),T("ساعة","hrs"),T("دقيقة","min"),T("ثانية","sec")];
+  const nums=units.map(u=>{const cell=el("span"),n=el("b");add(cell,n,el("small",u));add(box,cell);return n});
+  const tick=()=>{
+    const t=Math.max(0,Math.floor((target-Date.now())/1000));
+    [t/86400,t%86400/3600,t%3600/60,t%60].forEach((v,i)=>nums[i].textContent=String(Math.floor(v)).padStart(2,"0"));
+  };
+  tick();
+  const id=setInterval(()=>box.isConnected?tick():clearInterval(id),1000);
+  return box;
+}
+
 const pages={
   home(){
     const h=new Date().getHours();
     const hello=h>=5&&h<12?T("صباح الخير يا دكتور","Good morning, doctor"):T("مساء الخير يا دكتور","Good evening, doctor");
     const date=new Date().toLocaleDateString(root.lang==="ar"?"ar-EG":"en-GB",{weekday:"long",day:"numeric",month:"long"});
     add(view,add(el("div",null,"greet"),add(el("div"),el("h1",hello),el("p",date+" · "+db.site.title1+" "+db.site.title2,"muted")),el("span","🐾","greet-paw")));
+    const stories=el("div",null,"stories");
+    db.subjects.forEach(x=>{
+      const b=el("button",null,"story");add(b,art(x),el("span",root.lang==="ar"?x.ar:x.name));
+      b.onclick=()=>{page="subjects";subject=x.name;render()};add(stories,b);
+    });
+    add(view,stories);
     const next=upcoming()[0];
     if(next){
       const left=Math.round((day(next.date)-today())/864e5);
       const sub=db.subjects.find(x=>x.name===next.subject);
-      const count=left===0?T("النهارده","Today"):left===1?T("بكرة","Tomorrow"):T("باقي "+left+(left<=10&&left>2?" أيام":" يوم"),left+" days left");
+      const target=new Date(next.date+"T"+(next.time||"00:00"));
       const box=el("button",null,"card next-exam"+(left<=3?" soon":""));
-      add(box,art(sub),add(el("span"),el("span",T("الامتحان الجاي","Next exam")),el("strong",root.lang==="ar"?sub.ar:sub.name),el("b",count),el("span",next.kind+" · "+nice(next.date))));
+      const when=next.kind+" · "+nice(next.date)+(next.time?" · "+target.toLocaleTimeString("ar-EG",{hour:"numeric",minute:"2-digit"}):"");
+      add(box,art(sub),add(el("span"),el("span",T("الامتحان الجاي","Next exam")),el("strong",root.lang==="ar"?sub.ar:sub.name),el("span",when)),target>new Date()?countdown(target):el("b",T("النهارده، بالتوفيق","Today, good luck")));
       box.onclick=()=>{page="subjects";subject=next.subject;render()};
       add(view,box);
     }else add(view,empty(T("مفيش امتحانات متسجلة لسه.","No exams yet.")));
@@ -203,7 +223,7 @@ const pages={
         }else if(/^https?:\/\//i.test(v.url))item.url=v.url;
         else return "ارفع ملف أو حط لينك";
         await insert("files",item)}),
-      exams:()=>form("امتحان",[["subject","المادة",null,names()],["kind","النوع",null,["نظري","عملي"]],["date","تاريخ الامتحان","date"]],async v=>{await insert("exams",{subject_id:idOf(v.subject),kind:v.kind,date:v.date})}),
+      exams:()=>form("امتحان",[["subject","المادة",null,names()],["kind","النوع",null,["نظري","عملي"]],["date","تاريخ الامتحان","date"],["time","ميعاد الامتحان","time"]],async v=>{await insert("exams",{subject_id:idOf(v.subject),kind:v.kind,date:v.date,...(v.time&&{time:v.time})})}),
       news:()=>form("إعلان جديد",[["text","نص الإعلان","text"]],async v=>{await insert("news",{text:v.text})})
     };
     const make={files:fileCard,exams:examCard,news:newsCard}[tab];

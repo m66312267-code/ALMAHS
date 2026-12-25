@@ -525,3 +525,14 @@ main button.next-exam.soon{border-color:var(--accent-2);background:linear-gradie
 .next-exam i{flex-shrink:0;display:grid;place-items:center;width:96px;height:96px;border-radius:22px;background-color:var(--surface-2);background-size:cover;background-position:center;font-size:2.6rem;font-style:normal}
 .next-exam strong,.next-exam b,.next-exam span span{display:block}
 .next-exam strong{font-size:1.3rem}.next-exam b{font-size:2.2rem;line-height:1.5}
+
+.stories{display:flex;gap:14px;overflow-x:auto;scroll-snap-type:x proximity;padding:4px 2px 14px;margin-bottom:8px;scrollbar-width:none}
+main button.story{flex:0 0 76px;scroll-snap-align:start;display:flex;flex-direction:column;align-items:center;gap:6px;padding:0;background:none;border:0;font-size:.75rem}
+.story i{display:grid;place-items:center;width:72px;height:72px;border-radius:50%;font-size:1.8rem;font-style:normal;background-color:var(--surface-2);background-size:cover;background-position:center;border:3px solid var(--bg);outline:2px solid var(--accent)}
+.story span{max-width:76px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+main button.next-exam{flex-wrap:wrap}
+.timer{display:flex;gap:8px;margin-inline-start:auto;direction:rtl}
+.timer>span{min-width:64px;text-align:center;padding:8px 4px;border-radius:12px;background:var(--bg)}
+.next-exam .timer b{font-size:1.6rem;font-variant-numeric:tabular-nums}
+.timer small{display:block;color:var(--text-muted)}
+@media(max-width:640px){.timer{width:100%;justify-content:space-between}.timer>span{flex:1;min-width:0}}
