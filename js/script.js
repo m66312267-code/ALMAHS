@@ -40,7 +40,7 @@ function confirmButton(label,action){
   };
   return b;
 }
-let page=ADMIN?"admin":"home",subject=null,tab="overview";
+let page=ADMIN?"admin":"home",subject=null,kind=null,tab="overview";
 function toast(msg){const t=document.getElementById("toast");t.textContent=msg;t.classList.add("show");clearTimeout(t.timer);t.timer=setTimeout(()=>t.classList.remove("show"),2500)}
 const view=document.getElementById("view");
 const root=document.documentElement;
@@ -77,7 +77,23 @@ const examCard=e=>{
   box.prepend(d);return box;
 };
 const newsCard=n=>card(n.text,"","news",n);
-const fileCard=f=>card(f.title,f.subject+" · "+f.type,"files",f,f.url);
+// Uploaded files get "open" and "download"; outside links only get "open"
+const ICONS={open:'<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',down:'<path d="M12 3v12m0 0 5-5m-5 5-5-5M4 21h16"/>'};
+function link(label,url,icon,cls){
+  const a=el("a",null,cls);a.href=url;a.target="_blank";a.rel="noopener";a.title=label;a.setAttribute("aria-label",label);
+  a.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+ICONS[icon]+'</svg>';
+  return a;
+}
+const fileCard=f=>{
+  const open=f.path?sb.storage.from("files").getPublicUrl(f.path).data.publicUrl:f.url;
+  const box=card(f.title,page==="subjects"?"":f.subject+" · "+f.type,"files",f,open);
+  box.classList.add("file");
+  const actions=el("div",null,"file-actions");
+  add(actions,link(T("فتح","Open"),open,"open","file-btn"));
+  if(f.path)add(actions,link(T("تنزيل","Download"),f.url,"down","file-btn main"));
+  box.firstChild.after(actions);
+  return box;
+};
 
 function form(title,fields,onSubmit){
   const f=el("form",null,"card");
@@ -125,7 +141,7 @@ const pages={
     const stories=el("div",null,"stories");
     db.subjects.forEach(x=>{
       const b=el("button",null,"story");add(b,art(x),el("span",root.lang==="ar"?x.ar:x.name));
-      b.onclick=()=>{page="subjects";subject=x.name;render()};add(stories,b);
+      b.onclick=()=>{page="subjects";subject=x.name;kind=null;render()};add(stories,b);
     });
     add(view,stories);
     const next=upcoming()[0];
@@ -136,7 +152,7 @@ const pages={
       const box=el("button",null,"card next-exam"+(left<=3?" soon":""));
       const when=next.kind+" · "+nice(next.date)+(next.time?" · "+target.toLocaleTimeString("ar-EG",{hour:"numeric",minute:"2-digit"}):"");
       add(box,art(sub),add(el("span"),el("span",T("الامتحان الجاي","Next exam")),el("strong",root.lang==="ar"?sub.ar:sub.name),el("span",when)),target>new Date()?countdown(target):el("b",T("النهارده، بالتوفيق","Today, good luck")));
-      box.onclick=()=>{page="subjects";subject=next.subject;render()};
+      box.onclick=()=>{page="subjects";subject=next.subject;kind=null;render()};
       add(view,box);
     }else add(view,empty(T("مفيش امتحانات متسجلة لسه.","No exams yet.")));
     add(view,el("h2",T("آخر الإعلانات","Announcements")),...(db.news.length?db.news.slice(-3).reverse().map(newsCard):[empty("مفيش إعلانات.")]),el("h2",T("أحدث الملفات","Latest files")),...(db.files.length?db.files.slice(-3).reverse().map(fileCard):[empty("مفيش ملفات لسه.")]));
@@ -146,15 +162,24 @@ const pages={
       const grid=el("div",null,"grid");
       db.subjects.forEach(sub=>{const b=el("button",null,"subject card");
         add(b,art(sub),el("strong",sub.ar),el("div",sub.name,"muted"),el("div","الملفات: "+db.files.filter(f=>f.subject===sub.name).length,"muted"));
-        b.onclick=()=>{subject=sub.name;render()};add(grid,b)});
+        b.onclick=()=>{subject=sub.name;kind=null;render()};add(grid,b)});
       add(view,el("h1",T("المواد","Subjects")),grid);return;
     }
-    const back=el("button","رجوع للمواد");back.onclick=()=>{subject=null;render()};
-    add(view,back,el("h1",subject));
-    TYPES.forEach(t=>{
-      const list=db.files.filter(f=>f.subject===subject&&f.type===t);
-      add(view,el("h2",t),...(list.length?list.map(fileCard):[empty("لسه مفيش حاجة هنا.")]));
+    const sub=db.subjects.find(x=>x.name===subject);
+    const mine=db.files.filter(f=>f.subject===subject);
+    const back=el("button",T("→ كل المواد","← All subjects"),"back");back.onclick=()=>{subject=null;render()};
+    add(view,back,el("h1",root.lang==="ar"&&sub?sub.ar:subject,"subject-title"));
+    // Start on the first section that has files
+    if(!kind)kind=TYPES.find(t=>mine.some(f=>f.type===t))||TYPES[0];
+    const en=["Theory","Practical","Summaries","Past exams"],bar=el("div",null,"kinds");
+    TYPES.forEach((t,i)=>{
+      const btn=el("button",T(t,en[i]));
+      add(btn,el("small",String(mine.filter(f=>f.type===t).length)));
+      btn.setAttribute("aria-pressed",t===kind);
+      btn.onclick=()=>{kind=t;render()};add(bar,btn);
     });
+    const list=mine.filter(f=>f.type===kind);
+    add(view,bar,...(list.length?list.map(fileCard):[empty(T("لسه مفيش حاجة هنا.","Nothing here yet."))]));
   },
   exams(){
     const list=upcoming();

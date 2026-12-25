@@ -548,3 +548,22 @@ main button.next-exam{flex-wrap:wrap}
 .dev-links a{padding:4px 12px;border-radius:999px;border:1px solid var(--border);font-size:.78rem;font-weight:700}
 .dev-links a:first-child{background:var(--accent);border-color:var(--accent);color:var(--accent-contrast)}
 .dev-rights{margin-top:12px;font-size:.72rem;color:var(--text-muted)}
+
+main .back{padding:6px 14px;font-size:.85rem}
+main .subject-title{font-size:1.8rem;margin:10px 0 14px}
+.kinds{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:14px}
+main .kinds button{padding:10px 4px;border-radius:var(--radius-sm);border:1px solid var(--border);background:var(--surface);color:var(--text);font-size:.85rem;cursor:pointer}
+main .kinds button small{display:block;opacity:.7}
+main .kinds button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-contrast)}
+main .card.file{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+.file>div:first-child{flex:1;min-width:140px}
+.file-actions{display:flex;gap:8px}
+main .file-btn{margin:0;padding:6px 14px;border-radius:999px;border:1px solid var(--border);font-size:.85rem;font-weight:700}
+main .file-btn.main{background:var(--accent);border-color:var(--accent);color:var(--accent-contrast)}
+
+main .card.file{flex-wrap:nowrap;justify-content:flex-start}
+main .card.file>.file-actions{margin-inline-start:auto;flex-shrink:0}
+main .card.file>div:first-child{min-width:0;overflow-wrap:anywhere}
+main .card.file .file-btn{display:grid;place-items:center;width:42px;height:42px;padding:0;margin:0;border-radius:12px;transition:translate .2s,border-color .2s}
+main .card.file .file-btn:hover{translate:0 -2px;border-color:var(--accent)}
+.file-btn svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
