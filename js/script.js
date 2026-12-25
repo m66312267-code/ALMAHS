@@ -146,8 +146,8 @@ const pages={
       add(f,el("h2","دخول الأدمن"),email,pass,el("button","دخول","primary"));
       f.onsubmit=async ev=>{
         ev.preventDefault();
-        const {error}=await sb.auth.signInWithPassword({email:email.value,password:pass.value});
-        if(error)return toast("الإيميل أو الباسورد غلط");
+        const {error}=await sb.auth.signInWithPassword({email:email.value.trim(),password:pass.value});
+        if(error)return toast("مقدرتش أدخلك: "+error.message);
         await checkAdmin();render();
       };
       add(view,f);return;
