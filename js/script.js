@@ -344,4 +344,6 @@ async function checkAdmin(){
   view.append(el("p","جاري التحميل...","card muted"));
   try{await load();if(ADMIN)await checkAdmin();render()}
   catch(e){failed(e);view.replaceChildren(el("p","مقدرناش نوصل للبيانات. حدّث الصفحة.","card muted"))}
+  // Shown only after loading, so the cards do not flash as a second splash screen
+  document.querySelector("footer.dev")?.removeAttribute("hidden");
 })();
