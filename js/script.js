@@ -331,9 +331,16 @@ const menu=document.getElementById("menuToggle"),links=document.getElementById("
 menu.onclick=()=>{links.classList.toggle("open");menu.classList.toggle("open")};
 links.onclick=()=>{links.classList.remove("open");menu.classList.remove("open")};
 const theme=document.getElementById("themeToggle");
-theme.onchange=()=>root.dataset.theme=theme.checked?"light":"dark";
-const lang=document.getElementById("langToggle");lang.textContent="EN";
-lang.onclick=()=>{root.lang=root.lang==="ar"?"en":"ar";root.dir=root.lang==="ar"?"rtl":"ltr";lang.textContent=T("EN","ع");render()};
+// Remember theme and language between visits; storage can be blocked, so failures are ignored
+const save=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
+const saved=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
+theme.checked=saved("theme")==="light";
+root.dataset.theme=theme.checked?"light":"dark";
+theme.onchange=()=>{root.dataset.theme=theme.checked?"light":"dark";save("theme",root.dataset.theme)};
+const lang=document.getElementById("langToggle");
+const setLang=l=>{root.lang=l;root.dir=l==="ar"?"rtl":"ltr";lang.textContent=T("EN","ع")};
+setLang(saved("lang")==="en"?"en":"ar");
+lang.onclick=()=>{setLang(root.lang==="ar"?"en":"ar");save("lang",root.lang);render()};
 async function checkAdmin(){
   const {data:{session}}=await sb.auth.getSession();
   if(!session)return;
