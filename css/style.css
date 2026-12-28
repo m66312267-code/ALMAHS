@@ -633,3 +633,11 @@ main .card.file>div:first-child{overflow-wrap:break-word}
   body:not([data-admin]) .nav-links button span{font-size:.8rem;font-weight:700;line-height:1;margin-top:4px}
   body:not([data-admin]) #toast{bottom:100px}
 }
+
+/* Language switch */
+.lang-switch{position:relative;display:grid;grid-template-columns:1fr 1fr;width:76px;height:36px;padding:3px;border:1px solid var(--border);border-radius:999px;background:var(--surface-2);color:var(--text-muted);font:700 .8rem Cairo,sans-serif;cursor:pointer;flex-shrink:0}
+.lang-switch::before{content:"";position:absolute;top:3px;bottom:3px;left:3px;width:calc(50% - 3px);border-radius:999px;background:var(--accent);transition:transform .25s var(--ease)}
+.lang-switch span{position:relative;align-self:center;line-height:1;text-align:center}
+html[lang="en"] .lang-switch::before{transform:translateX(100%)}
+html[lang="ar"] .lang-switch span[lang="ar"],html[lang="en"] .lang-switch span[lang="en"]{color:var(--accent-contrast)}
+@media(prefers-reduced-motion:reduce){.lang-switch::before{transition:none}}
