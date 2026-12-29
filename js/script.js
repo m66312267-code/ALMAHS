@@ -15,8 +15,10 @@ async function refresh(message){await load();render();toast(message)}
 const failed=e=>{console.error(e);toast("حصلت مشكلة: "+e.message)};
 const idOf=n=>db.subjects.find(s=>s.name===n).id;
 const insert=(table,row)=>ok(sb.from(table).insert(row));
-const update=(table,id,row)=>ok(sb.from(table).update(row).eq("id",id));
-const removeRow=(table,id)=>ok(sb.from(table).delete().eq("id",id));
+// Row-level security can block a change without an error, so check that a row came back
+const changed=async request=>{if(!(await ok(request.select())).length)throw new Error("متنفذش، راجع الصلاحيات")};
+const update=(table,id,row)=>changed(sb.from(table).update(row).eq("id",id));
+const removeRow=(table,id)=>changed(sb.from(table).delete().eq("id",id));
 const removeFiles=paths=>paths.length?ok(sb.storage.from("files").remove(paths)):null;
 const names=()=>db.subjects.map(s=>s.name);
 const arName=n=>(db.subjects.find(s=>s.name===n)||{}).ar||n;
@@ -28,7 +30,7 @@ async function shrink(file){
   return c.toDataURL("image/jpeg",.8);
 }
 function art(sub){
-  const i=el("i",sub.img?"":"🐾");
+  const i=el("i",sub.img?"":config().icon);
   if(sub.img)i.style.backgroundImage='url("'+sub.img+'")';
   return i;
 }
@@ -44,14 +46,31 @@ let page=ADMIN?"admin":"home",subject=null,kind=null,tab="overview";
 function toast(msg){const t=document.getElementById("toast");t.textContent=msg;t.classList.add("show");clearTimeout(t.timer);t.timer=setTimeout(()=>t.classList.remove("show"),2500)}
 const view=document.getElementById("view");
 const root=document.documentElement;
-const T=(ar,en)=>root.lang==="ar"?ar:en;
+const T=ar=>ar; // Arabic only
+
+// Platform settings live in site.settings; anything missing falls back to these
+const PEOPLE=[
+  {show:true,name:"محمد فهمي المحص",role:"تصميم وبرمجة",wa:"https://wa.me/201063786533",label:"البروفايل",link:"https://my-portfolio-eight-nu-74.vercel.app/",img:""},
+  {show:true,name:"علي نجم",role:"القائم بأعمال المنصة",wa:"https://wa.me/201015739263",label:"",link:"",img:""}];
+const SECTIONS={stories:"دواير المواد",next:"الامتحان الجاي",news:"الإعلانات",files:"أحدث الملفات"};
+function config(){
+  const c=db.site.settings||{};
+  return {logo:c.logo||"VET",icon:c.icon||"🐾",
+    order:c.order||Object.keys(SECTIONS),hidden:c.hidden||[],
+    msg:{on:false,title:"",text:"",...c.msg},maint:{on:false,text:"",...c.maint},
+    people:PEOPLE.map((p,i)=>({...p,...(c.people||[])[i]}))};
+}
+const isUrl=u=>/^https?:\/\//i.test(u||"");
 
 // Builds elements with textContent, so typed text is never run as HTML
 function el(tag,text,cls){const n=document.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;return n}
 function add(parent,...kids){parent.append(...kids);return parent}
 const today=()=>new Date(new Date().toDateString());
 const day=d=>new Date(d+"T00:00");
-const nice=d=>day(d).toLocaleDateString("ar-EG",{weekday:"long",day:"numeric",month:"long"});
+const locale=()=>T("ar-EG","en-GB");
+const KINDS={"نظري":"Theory","عملي":"Practical","ملخصات":"Summaries","امتحانات سابقة":"Past exams"};
+const kindName=k=>T(k,KINDS[k]||k);
+const nice=d=>day(d).toLocaleDateString(locale(),{weekday:"long",day:"numeric",month:"long"});
 const upcoming=()=>db.exams.filter(e=>day(e.date)>=today()).sort((a,b)=>a.date.localeCompare(b.date));
 const empty=t=>el("p",t,"card muted");
 
@@ -86,7 +105,7 @@ function link(label,url,icon,cls){
 }
 const fileCard=f=>{
   const open=f.path?sb.storage.from("files").getPublicUrl(f.path).data.publicUrl:f.url;
-  const box=card(f.title,page==="subjects"?"":f.subject+" · "+f.type,"files",f,open);
+  const box=card(f.title,page==="subjects"?"":f.subject+" · "+kindName(f.type),"files",f,open);
   box.classList.add("file");
   const actions=el("div",null,"file-actions");
   add(actions,link(T("فتح","Open"),open,"open","file-btn"));
@@ -96,7 +115,7 @@ const fileCard=f=>{
   if(page!=="subjects"){
     const sub=el("div",null,"file-meta"),tag=el("span",f.subject,"subject-tag");
     tag.style.setProperty("--hue",(f.subject_id*67+190)%360);
-    add(sub,tag,el("span",f.type,"muted"));
+    add(sub,tag,el("span",kindName(f.type),"muted"));
     box.firstChild.querySelector("div").replaceWith(sub);
   }
   if(page==="admin"){
@@ -152,30 +171,38 @@ function countdown(target){
 
 const pages={
   home(){
-    const h=new Date().getHours();
-    const hello=h>=5&&h<12?T("صباح الخير يا دكتور","Good morning, doctor"):T("مساء الخير يا دكتور","Good evening, doctor");
-    const date=new Date().toLocaleDateString(root.lang==="ar"?"ar-EG":"en-GB",{weekday:"long",day:"numeric",month:"long"});
-    add(view,add(el("div",null,"greet"),add(el("div"),el("h1",hello),el("p",date+" · "+db.site.title1+" "+db.site.title2,"muted")),el("span","🐾","greet-paw")));
-    const stories=el("div",null,"stories");
-    db.subjects.forEach(x=>{
-      const b=el("button",null,"story");add(b,art(x),el("span",root.lang==="ar"?x.ar:x.name));
-      b.onclick=()=>{page="subjects";subject=x.name;kind=null;render()};add(stories,b);
-    });
-    add(view,stories);
-    const next=upcoming()[0];
-    if(next){
-      const left=Math.round((day(next.date)-today())/864e5);
-      const sub=db.subjects.find(x=>x.name===next.subject);
-      const target=new Date(next.date+"T"+(next.time||"00:00"));
-      const box=el("button",null,"card next-exam"+(left<=3?" soon":""));
-      const when=next.kind+" · "+nice(next.date)+(next.time?" · "+target.toLocaleTimeString("ar-EG",{hour:"numeric",minute:"2-digit"}):"");
-      add(box,art(sub),add(el("span"),el("span",T("الامتحان الجاي","Next exam")),el("strong",root.lang==="ar"?sub.ar:sub.name),el("span",when)),target>new Date()?countdown(target):el("b",T("النهارده، بالتوفيق","Today, good luck")));
-      box.onclick=()=>{page="subjects";subject=next.subject;kind=null;render()};
-      add(view,box);
-    }else add(view,empty(T("مفيش امتحانات متسجلة لسه.","No exams yet.")));
-    add(view,el("h2",T("آخر الإعلانات","Announcements")),...(db.news.length?db.news.slice(-3).reverse().map(newsCard):[empty("مفيش إعلانات.")]));
-    const picked=db.files.filter(f=>f.featured).reverse();
-    if(picked.length)add(view,el("h2",T("أحدث الملفات","Latest files")),...picked.map(fileCard));
+    const c=config(),h=new Date().getHours();
+    const hello=h>=5&&h<12?"صباح الخير يا دكتور":"مساء الخير يا دكتور";
+    const date=new Date().toLocaleDateString("ar-EG",{weekday:"long",day:"numeric",month:"long"});
+    add(view,add(el("div",null,"greet"),add(el("div"),el("h1",hello),el("p",date+" · "+(db.site.title1||"")+" "+(db.site.title2||""),"muted")),el("span",c.icon,"greet-paw")));
+    const parts={
+      stories(){
+        const stories=el("div",null,"stories");
+        db.subjects.forEach(x=>{
+          const b=el("button",null,"story");add(b,art(x),el("span",x.ar));
+          b.onclick=()=>{page="subjects";subject=x.name;kind=null;render()};add(stories,b);
+        });
+        add(view,stories);
+      },
+      next(){
+        const next=upcoming()[0];
+        if(!next)return add(view,empty("مفيش امتحانات متسجلة لسه."));
+        const left=Math.round((day(next.date)-today())/864e5);
+        const sub=db.subjects.find(x=>x.name===next.subject);
+        const target=new Date(next.date+"T"+(next.time||"00:00"));
+        const box=el("button",null,"card next-exam"+(left<=3?" soon":""));
+        const when=next.kind+" · "+nice(next.date)+(next.time?" · "+target.toLocaleTimeString("ar-EG",{hour:"numeric",minute:"2-digit"}):"");
+        add(box,art(sub),add(el("span"),el("span","الامتحان الجاي"),el("strong",sub.ar),el("span",when)),target>new Date()?countdown(target):el("b","النهارده، بالتوفيق"));
+        box.onclick=()=>{page="subjects";subject=next.subject;kind=null;render()};
+        add(view,box);
+      },
+      news(){add(view,el("h2","آخر الإعلانات"),...(db.news.length?db.news.slice(-3).reverse().map(newsCard):[empty("مفيش إعلانات.")]))},
+      files(){
+        const picked=db.files.filter(f=>f.featured).reverse();
+        if(picked.length)add(view,el("h2","أحدث الملفات"),...picked.map(fileCard));
+      }
+    };
+    c.order.filter(k=>parts[k]&&!c.hidden.includes(k)).forEach(k=>parts[k]());
   },
   subjects(){
     if(!subject){
@@ -224,11 +251,11 @@ const pages={
       };
       add(view,f);return;
     }
-    const out=el("button","تسجيل خروج");out.onclick=async()=>{await sb.auth.signOut();signedIn=false;render()};
+    const out=el("button","تسجيل خروج");out.onclick=async()=>{await sb.auth.signOut();signedIn=false;unlocked=false;render()};
     add(view,el("h1",T("لوحة التحكم","Dashboard")),out);
     const bar=el("div",null,"tabs");
     [["overview","نظرة عامة"],["subjects","المواد"],["settings","الإعدادات"],["files","الملفات"],["exams","الجدول"],["news","الإعلانات"]].forEach(([id,name])=>{
-      const b=el("button",name,id===tab?"primary":"");b.onclick=()=>{tab=id;render()};add(bar,b);
+      const b=el("button",name,id===tab?"primary":"");b.onclick=()=>{tab=id;unlocked=false;render()};add(bar,b);
     });
     add(view,bar);
     if(tab==="overview"){
@@ -236,11 +263,7 @@ const pages={
       [[db.files.length,"ملفات"],[upcoming().length,"امتحانات جاية"],[db.news.length,"إعلانات"]].forEach(([n,t])=>add(k,add(el("div",null,"card"),el("b",String(n),"kpi"),el("div",t,"muted"))));
       add(view,k);return;
     }
-    if(tab==="settings"){
-      const f=form("إعدادات الموقع",[["title1","السطر الأول","text"],["title2","السطر التاني","text"],["intro","الوصف","text"],["color","لون الموقع","color"]],async v=>{await ok(sb.from("site").upsert({id:1,...v}))});
-      f.querySelectorAll("input").forEach(i=>i.value=db.site[i.name]||"#6c8cff");
-      f.querySelector("button").textContent="حفظ";add(view,f);return;
-    }
+    if(tab==="settings"){add(view,unlocked?settingsForm():lockForm());return}
     if(tab==="subjects"){
       const taken=n=>names().some(x=>x.toLowerCase()===n.toLowerCase());
       add(view,form("مادة جديدة",[["name","الاسم بالإنجليزي","text"],["ar","الاسم بالعربي","text"],["img","صورة المادة","file"]],async v=>{
@@ -285,6 +308,90 @@ const pages={
   }
 };
 
+// Settings ask for their own password every time the tab is opened; Supabase checks it
+let unlocked=false;
+function lockForm(){
+  const f=el("form",null,"card login"),pass=el("input"),button=el("button","فتح الإعدادات","primary");
+  pass.type="password";pass.required=true;pass.placeholder="باسورد الإعدادات";pass.autocomplete="off";pass.setAttribute("aria-label",pass.placeholder);
+  add(f,el("h2","الإعدادات مقفولة"),pass,button);
+  f.onsubmit=async ev=>{
+    ev.preventDefault();button.disabled=true;
+    try{
+      if(await ok(sb.rpc("check_settings_password",{p:pass.value}))===true){unlocked=true;return render()}
+      toast("الباسورد غلط");pass.value="";
+    }catch(e){failed(e)}
+    button.disabled=false;
+  };
+  return f;
+}
+function settingsForm(){
+  const c=config(),f=el("form",null,"card settings");
+  const field=(label,value,type="text")=>{
+    const i=el(type==="area"?"textarea":"input"),w=el("label",null,type==="checkbox"?"check":"field");
+    if(type!=="area")i.type=type;
+    if(type==="checkbox")i.checked=value;else if(type!=="file")i.value=value;
+    if(type==="file")i.accept="image/*";
+    add(w,...(type==="checkbox"?[i,el("span",label)]:[el("span",label,"muted"),i]));
+    add(f,w);return i;
+  };
+  const head=t=>add(f,el("h2",t));
+  if(db.site.id&&!("settings" in db.site))add(f,el("p","لازم تشغّل أمر SQL الأول، وإلا الحفظ مش هيشتغل.","muted"));
+  head("الهوية");
+  const logo=field("اسم المنصة",c.logo),icon=field("الأيقونة (إيموجي)",c.icon);
+  const t1=field("السطر الأول",db.site.title1||""),t2=field("السطر التاني",db.site.title2||"");
+  const color=field("لون الموقع",db.site.color||"#6c8cff","color");
+  head("الرئيسية");
+  const rows=[...c.order,...Object.keys(SECTIONS).filter(k=>!c.order.includes(k))].map((k,n)=>({k,
+    on:field("إظهار "+SECTIONS[k],!c.hidden.includes(k),"checkbox"),pos:field("ترتيب "+SECTIONS[k],n+1,"number")}));
+  head("رسالة مهمة");
+  const msgOn=field("تشغيل الرسالة",c.msg.on,"checkbox"),msgTitle=field("عنوان الرسالة",c.msg.title),msgText=field("نص الرسالة",c.msg.text,"area");
+  const people=c.people.map((p,n)=>{
+    head("كارت "+(n+1));
+    return {old:p,show:field("إظهار الكارت",p.show,"checkbox"),name:field("الاسم",p.name),role:field("الوظيفة",p.role),
+      wa:field("لينك الواتساب",p.wa,"url"),label:field("اسم اللينك التاني",p.label),link:field("اللينك التاني",p.link,"url"),file:field("تغيير الصورة","","file")};
+  });
+  head("وضع الصيانة");
+  const mOn=field("قفل المنصة للصيانة",c.maint.on,"checkbox"),mText=field("رسالة الصيانة",c.maint.text,"area");
+  const button=el("button","حفظ","primary");add(f,button);
+  f.onsubmit=async ev=>{
+    ev.preventDefault();button.disabled=true;
+    try{
+      const list=[];
+      for(const p of people)list.push({show:p.show.checked,name:p.name.value.trim()||p.old.name,role:p.role.value.trim(),wa:p.wa.value.trim(),
+        label:p.label.value.trim(),link:p.link.value.trim(),img:p.file.files[0]?await shrink(p.file.files[0]):p.old.img});
+      const settings={logo:logo.value.trim(),icon:icon.value.trim(),
+        order:[...rows].sort((a,b)=>a.pos.value-b.pos.value).map(r=>r.k),hidden:rows.filter(r=>!r.on.checked).map(r=>r.k),
+        msg:{on:msgOn.checked,title:msgTitle.value.trim(),text:msgText.value.trim()},maint:{on:mOn.checked,text:mText.value.trim()},people:list};
+      await changed(sb.from("site").upsert({id:1,title1:t1.value.trim(),title2:t2.value.trim(),color:color.value,settings}));
+      await refresh("اتحفظ");
+    }catch(e){failed(e);button.disabled=false}
+  };
+  return f;
+}
+// Logo and footer cards, taken from the settings
+function brand(c){
+  document.querySelector(".logo").replaceChildren(c.logo,el("span",".","dot"));
+  document.querySelectorAll(".dev-person").forEach((box,i)=>{
+    const p=c.people[i];box.hidden=!p.show;
+    const img=box.querySelector("img");if(p.img)img.src=p.img;img.alt=p.name;
+    box.querySelector("strong").textContent=p.name;box.querySelector("small").textContent=p.role;
+    box.querySelector(".dev-links").replaceChildren(...[["واتساب",p.wa],[p.label,p.link]].filter(([t,u])=>t&&isUrl(u)).map(([t,u])=>{
+      const a=el("a",t);a.href=u;a.target="_blank";a.rel="noopener";return a;
+    }));
+  });
+}
+// Floating glass message, shown once each time a student opens the platform
+let msgShown=false;
+function popup({on,title,text}){
+  if(msgShown||!on||!(title||text))return;
+  msgShown=true;
+  const box=el("div",null,"glass-msg"),close=el("button","تمام","primary");
+  box.setAttribute("role","dialog");box.setAttribute("aria-label",title||"رسالة مهمة");
+  close.onclick=()=>box.remove();
+  add(box,el("strong",title||"رسالة مهمة"),el("p",text),close);
+  document.body.append(box);
+}
+
 // The schedule image lives in storage; its link is saved in site.schedule
 async function saveSchedule(url){
   const old=db.site.schedule;
@@ -314,7 +421,11 @@ function scheduleBox(){
 }
 function render(){
   view.replaceChildren();
-  pages[page]();
+  const c=config(),closed=!ADMIN&&c.maint.on;
+  brand(c);
+  document.body.classList.toggle("maint",closed);
+  if(closed)add(view,add(el("div",null,"card maint-card"),el("h1","راجعين قريب"),el("p",c.maint.text||"المنصة في صيانة دلوقتي.","muted")));
+  else{pages[page]();if(!ADMIN)popup(c.msg)}
   if(db.site.color)root.style.setProperty("--accent",db.site.color);
   document.querySelectorAll("#nav button").forEach(b=>{b.removeAttribute("aria-current");(b.querySelector("span")||b).textContent=b.dataset[root.lang]});
   view.querySelectorAll(".card,.hero-visual").forEach((c,i)=>{
@@ -337,10 +448,6 @@ const saved=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
 theme.checked=saved("theme")==="light";
 root.dataset.theme=theme.checked?"light":"dark";
 theme.onchange=()=>{root.dataset.theme=theme.checked?"light":"dark";save("theme",root.dataset.theme)};
-const lang=document.getElementById("langToggle");
-const setLang=l=>{root.lang=l;root.dir=l==="ar"?"rtl":"ltr";lang.setAttribute("aria-label",T("Switch to English","التبديل للعربية"))};
-setLang(saved("lang")==="en"?"en":"ar");
-lang.onclick=()=>{setLang(root.lang==="ar"?"en":"ar");save("lang",root.lang);render()};
 async function checkAdmin(){
   const {data:{session}}=await sb.auth.getSession();
   if(!session)return;
