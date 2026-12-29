@@ -648,3 +648,6 @@ main .card.file>div:first-child{overflow-wrap:break-word}
 .preview{position:fixed;inset:0;z-index:200;display:flex;flex-direction:column;align-items:center;gap:8px;padding:8px;background:var(--surface-2)}
 .preview iframe{flex:1;width:100%;max-width:430px;border:1px solid var(--border);border-radius:18px}
 .preview button{padding:8px 24px;cursor:pointer}
+.order{display:flex;gap:8px;margin-top:8px}
+.order button{padding:8px 16px;border:1px solid var(--border);border-radius:10px;background:var(--surface-2);color:var(--text);font:inherit;cursor:pointer}
+.order button:disabled{opacity:.35;cursor:default}

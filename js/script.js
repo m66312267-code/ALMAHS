@@ -23,6 +23,18 @@ const removeFiles=paths=>paths.length?ok(sb.storage.from("files").remove(paths))
 const names=()=>db.subjects.map(s=>s.name);
 const arName=n=>(db.subjects.find(s=>s.name===n)||{}).ar||n;
 
+// Files are shown in the order the admin chose
+const byOrder=(a,b)=>(a.position||0)-(b.position||0)||a.id-b.id;
+const groupOf=(subject,type)=>db.files.filter(f=>f.subject===subject&&f.type===type).sort(byOrder);
+let pick={}; // subject and section chosen in the files tab
+async function move(items,from,to){
+  const next=[...items];next.splice(to,0,...next.splice(from,1));
+  try{
+    for(let i=0;i<next.length;i++)if(next[i].position!==i+1)await update("files",next[i].id,{position:i+1});
+    await refresh("الترتيب اتحفظ");
+  }catch(e){failed(e)}
+}
+
 // Shrinks a subject image before saving it
 async function shrink(file){
   const bmp=await createImageBitmap(file),c=el("canvas"),k=Math.min(1,480/bmp.width);
@@ -264,7 +276,7 @@ const pages={
       btn.setAttribute("aria-pressed",t===kind);
       btn.onclick=()=>{kind=t;render()};add(bar,btn);
     });
-    const list=mine.filter(f=>f.type===kind);
+    const list=mine.filter(f=>f.type===kind).sort(byOrder);
     add(view,bar,...(list.length?list.map(fileCard):[empty(T("لسه مفيش حاجة هنا.","Nothing here yet."))]));
   },
   exams(){
@@ -334,6 +346,7 @@ const pages={
           item.url=sb.storage.from("files").getPublicUrl(item.path,{download:v.title+ext}).data.publicUrl;
         }else if(/^https?:\/\//i.test(v.url))item.url=v.url;
         else return "ارفع ملف أو حط لينك";
+        if(db.files.some(f=>"position" in f))item.position=1+Math.max(0,...groupOf(v.subject,v.type).map(f=>f.position||0));
         await insert("files",item)}),
       exams:()=>form("امتحان",[["subject","المادة",null,names()],["kind","النوع",null,["نظري","عملي"]],["date","تاريخ الامتحان","date"],["time","ميعاد الامتحان","time"]],async v=>{await insert("exams",{subject_id:idOf(v.subject),kind:v.kind,date:v.date,...(v.time&&{time:v.time})})}),
       news:()=>form("إعلان جديد",[["text","نص الإعلان","text"]],async v=>{await insert("news",{text:v.text})})
@@ -343,7 +356,25 @@ const pages={
     const search=el("input");search.type="search";search.placeholder="ابحث...";search.setAttribute("aria-label","بحث");
     search.oninput=()=>{const q=search.value.toLowerCase();[...list.children].forEach(c=>c.hidden=!c.textContent.toLowerCase().includes(q))};
     if(tab==="exams")add(view,scheduleBox(),el("h2","مواعيد العداد"));
-    add(view,forms[tab](),search,list);
+    const adding=forms[tab]();
+    add(view,adding,search,list);
+    if(tab!=="files")return;
+    const s=adding.elements.subject,t=adding.elements.type;
+    if(names().includes(pick.subject))s.value=pick.subject;
+    if(pick.type)t.value=pick.type;
+    const draw=()=>{
+      pick={subject:s.value,type:t.value};search.value="";
+      const items=groupOf(s.value,t.value);
+      list.replaceChildren(el("h2",t.value+" · "+arName(s.value)+" ("+items.length+")"),...(items.length?items.map((item,i)=>{
+        const card=fileCard(item),bar=el("div",null,"order");
+        [["▲ لفوق",i-1],["▼ لتحت",i+1]].forEach(([text,to])=>{
+          const b=el("button",text);b.disabled=to<0||to>=items.length;
+          b.onclick=()=>{bar.querySelectorAll("button").forEach(x=>x.disabled=true);move(items,i,to)};add(bar,b);
+        });
+        add(card,bar);return card;
+      }):[empty("مفيش ملفات في القسم ده لسه.")]));
+    };
+    s.onchange=t.onchange=draw;draw();
   }
 };
 
