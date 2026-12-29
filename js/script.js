@@ -57,7 +57,7 @@ function config(){
   const c=db.site.settings||{};
   return {logo:c.logo||"VET",icon:c.icon||"🐾",
     order:c.order||Object.keys(SECTIONS),hidden:c.hidden||[],
-    msg:{on:false,title:"",text:"",...c.msg},maint:{on:false,text:"",...c.maint},
+    pinned:c.pinned||null,msg:{on:false,title:"",text:"",until:"",...c.msg},maint:{on:false,text:"",...c.maint},
     people:PEOPLE.map((p,i)=>({...p,...(c.people||[])[i]}))};
 }
 const isUrl=u=>/^https?:\/\//i.test(u||"");
@@ -81,6 +81,9 @@ function card(title,sub,list,item,url){
   add(info,head);
   if(sub)add(info,el("div",sub,"muted"));
   add(box,info);
+  if(page==="admin"){
+    const edit=el("button","تعديل");edit.onclick=()=>box.replaceWith(editForm(list,item));add(box,edit);
+  }
   if(page==="admin")add(box,confirmButton("مسح",async()=>{
     try{
       if(item.path)await removeFiles([item.path]);
@@ -156,6 +159,38 @@ function form(title,fields,onSubmit){
   return f;
 }
 
+// Edits a file, exam or announcement in place
+function editForm(table,item){
+  const f=el("form",null,"card settings");
+  const field=(label,value,type,options,required=true)=>{
+    const i=el(options?"select":"input"),w=el("label",null,"field");
+    if(options)options.forEach(o=>add(i,el("option",o)));else i.type=type;
+    i.value=value||"";i.required=required;add(w,el("span",label,"muted"),i);add(f,w);return i;
+  };
+  let row;
+  if(table==="news"){
+    const text=field("نص الإعلان",item.text,"text");row=()=>({text:text.value.trim()});
+  }else if(table==="exams"){
+    const s=field("المادة",item.subject,null,names()),k=field("النوع",item.kind,null,["نظري","عملي"]),d=field("تاريخ الامتحان",item.date,"date"),t=field("ميعاد الامتحان",(item.time||"").slice(0,5),"time",null,false);
+    row=()=>({subject_id:idOf(s.value),kind:k.value,date:d.value,time:t.value||null});
+  }else{
+    const s=field("المادة",item.subject,null,names()),k=field("القسم",item.type,null,TYPES),n=field("اسم الملف",item.title,"text"),u=item.path?null:field("اللينك",item.url,"url");
+    row=()=>{
+      const r={subject_id:idOf(s.value),type:k.value,title:n.value.trim()};
+      // An uploaded file keeps its download link named after the new title
+      r.url=u?u.value.trim():sb.storage.from("files").getPublicUrl(item.path,{download:r.title+(item.path.match(/\.[a-z0-9]+$/i)||[""])[0]}).data.publicUrl;
+      return r;
+    };
+  }
+  const save=el("button","حفظ التعديل","primary"),cancel=el("button","إلغاء");cancel.type="button";cancel.onclick=render;
+  add(f,save,cancel);
+  f.onsubmit=async ev=>{
+    ev.preventDefault();save.disabled=true;
+    try{await update(table,item.id,row());await refresh("اتعدّل")}catch(e){failed(e);save.disabled=false}
+  };
+  return f;
+}
+
 // Live countdown; stops itself once the box leaves the page
 function countdown(target){
   const box=el("span",null,"timer"),units=[T("يوم","days"),T("ساعة","hrs"),T("دقيقة","min"),T("ثانية","sec")];
@@ -196,7 +231,11 @@ const pages={
         box.onclick=()=>{page="subjects";subject=next.subject;kind=null;render()};
         add(view,box);
       },
-      news(){add(view,el("h2","آخر الإعلانات"),...(db.news.length?db.news.slice(-3).reverse().map(newsCard):[empty("مفيش إعلانات.")]))},
+      news(){
+        const pin=db.news.find(n=>n.id===c.pinned);
+        const list=[...(pin?[{...pin,text:"📌 "+pin.text}]:[]),...db.news.filter(n=>n!==pin).reverse()].slice(0,3);
+        add(view,el("h2","آخر الإعلانات"),...(list.length?list.map(newsCard):[empty("مفيش إعلانات.")]));
+      },
       files(){
         const picked=db.files.filter(f=>f.featured).reverse();
         if(picked.length)add(view,el("h2","أحدث الملفات"),...picked.map(fileCard));
@@ -345,6 +384,11 @@ function settingsForm(){
     on:field("إظهار "+SECTIONS[k],!c.hidden.includes(k),"checkbox"),pos:field("ترتيب "+SECTIONS[k],n+1,"number")}));
   head("رسالة مهمة");
   const msgOn=field("تشغيل الرسالة",c.msg.on,"checkbox"),msgTitle=field("عنوان الرسالة",c.msg.title),msgText=field("نص الرسالة",c.msg.text,"area");
+  const msgUntil=field("تختفي بعد (سيبها فاضية لو مفيش ميعاد)",c.msg.until,"datetime-local");
+  head("تثبيت إعلان");
+  const pinned=el("select"),pinBox=el("label",null,"field");pinned.setAttribute("aria-label","الإعلان المثبت");
+  [{id:"",text:"من غير تثبيت"},...db.news].forEach(n=>{const o=el("option",n.text);o.value=n.id;add(pinned,o)});
+  pinned.value=c.pinned||"";add(pinBox,el("span","الإعلان المثبت","muted"),pinned);add(f,pinBox);
   const people=c.people.map((p,n)=>{
     head("كارت "+(n+1));
     return {old:p,show:field("إظهار الكارت",p.show,"checkbox"),name:field("الاسم",p.name),role:field("الوظيفة",p.role),
@@ -352,21 +396,34 @@ function settingsForm(){
   });
   head("وضع الصيانة");
   const mOn=field("قفل المنصة للصيانة",c.maint.on,"checkbox"),mText=field("رسالة الصيانة",c.maint.text,"area");
-  const button=el("button","حفظ","primary");add(f,button);
-  f.onsubmit=async ev=>{
-    ev.preventDefault();button.disabled=true;
-    try{
+  const button=el("button","حفظ","primary"),look=el("button","معاينة المنصة");look.type="button";add(f,look,button);
+  const collect=async()=>{
       const list=[];
       for(const p of people)list.push({show:p.show.checked,name:p.name.value.trim()||p.old.name,role:p.role.value.trim(),wa:p.wa.value.trim(),
         label:p.label.value.trim(),link:p.link.value.trim(),img:p.file.files[0]?await shrink(p.file.files[0]):p.old.img});
       const settings={logo:logo.value.trim(),icon:icon.value.trim(),
         order:[...rows].sort((a,b)=>a.pos.value-b.pos.value).map(r=>r.k),hidden:rows.filter(r=>!r.on.checked).map(r=>r.k),
-        msg:{on:msgOn.checked,title:msgTitle.value.trim(),text:msgText.value.trim()},maint:{on:mOn.checked,text:mText.value.trim()},people:list};
-      await changed(sb.from("site").upsert({id:1,title1:t1.value.trim(),title2:t2.value.trim(),color:color.value,settings}));
+        pinned:db.news.find(n=>String(n.id)===pinned.value)?.id??null,
+        msg:{on:msgOn.checked,title:msgTitle.value.trim(),text:msgText.value.trim(),until:msgUntil.value},maint:{on:mOn.checked,text:mText.value.trim()},people:list};
+      return {id:1,title1:t1.value.trim(),title2:t2.value.trim(),color:color.value,settings};
+  };
+  look.onclick=async()=>{try{preview(await collect())}catch(e){failed(e)}};
+  f.onsubmit=async ev=>{
+    ev.preventDefault();button.disabled=true;
+    try{
+      await changed(sb.from("site").upsert(await collect()));
       await refresh("اتحفظ");
     }catch(e){failed(e);button.disabled=false}
   };
   return f;
+}
+// Shows the platform with the unsaved settings, in this browser only
+function preview(site){
+  sessionStorage.setItem("preview",JSON.stringify(site));
+  const box=el("div",null,"preview"),close=el("button","إغلاق المعاينة","primary"),frame=el("iframe");
+  frame.src="index.html?preview";frame.title="معاينة المنصة";
+  close.onclick=()=>{box.remove();sessionStorage.removeItem("preview")};
+  add(box,close,frame);document.body.append(box);
 }
 // Logo and footer cards, taken from the settings
 function brand(c){
@@ -382,8 +439,8 @@ function brand(c){
 }
 // Floating glass message, shown once each time a student opens the platform
 let msgShown=false;
-function popup({on,title,text}){
-  if(msgShown||!on||!(title||text))return;
+function popup({on,title,text,until}){
+  if(msgShown||!on||(until&&new Date(until)<new Date())||!(title||text))return;
   msgShown=true;
   const box=el("div",null,"glass-msg"),close=el("button","تمام","primary");
   box.setAttribute("role","dialog");box.setAttribute("aria-label",title||"رسالة مهمة");
@@ -456,7 +513,11 @@ async function checkAdmin(){
 }
 (async()=>{
   view.append(el("p","جاري التحميل...","card muted"));
-  try{await load();if(ADMIN)await checkAdmin();render()}
+  try{
+    await load();
+    if(!ADMIN&&location.search==="?preview")Object.assign(db.site,JSON.parse(sessionStorage.getItem("preview")||"{}"));
+    if(ADMIN)await checkAdmin();render();
+  }
   catch(e){failed(e);view.replaceChildren(el("p","مقدرناش نوصل للبيانات. حدّث الصفحة.","card muted"))}
   // Shown only after loading, so the cards do not flash as a second splash screen
   document.querySelector("footer.dev")?.removeAttribute("hidden");
