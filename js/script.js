@@ -1,4 +1,5 @@
-const TYPES=["نظري","عملي","ملخصات","امتحانات سابقة"];
+const TYPES=["نظري","عملي","ملخصات","ريكوردات"];
+const OLD_TYPE="امتحانات سابقة"; // still listed while files of this type exist
 const sb=supabase.createClient("https://tlselgtyuersdrcwuouw.supabase.co","sb_publishable_vLpGMpbnDeeEn33ZUnu0tw_fEBCUeYr");
 const ADMIN=document.body.hasAttribute("data-admin");
 let db={subjects:[],files:[],exams:[],news:[],site:{}},signedIn=false;
@@ -9,6 +10,7 @@ async function load(){
   const [subjects,files,exams,news,site]=await Promise.all(["subjects","files","exams","news","site"].map(t=>ok(sb.from(t).select("*").order("id"))));
   const nameOf=id=>(subjects.find(x=>x.id===id)||{}).name;
   const named=x=>({...x,subject:nameOf(x.subject_id)});
+  if(files.some(f=>f.type===OLD_TYPE)&&!TYPES.includes(OLD_TYPE))TYPES.push(OLD_TYPE);
   db={subjects,files:files.map(named),exams:exams.map(named),news,site:site[0]||{}};
 }
 async function refresh(message){await load();render();toast(message)}
@@ -118,6 +120,23 @@ function link(label,url,icon,cls){
   a.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+ICONS[icon]+'</svg>';
   return a;
 }
+// Audio player for lecture recordings; remembers where this device stopped
+function player(f,src){
+  const box=el("div",null,"player"),audio=el("audio"),bar=el("div",null,"order"),key="audio:"+f.id;
+  audio.controls=true;audio.preload="none";audio.src=src;
+  let speed=1;
+  const button=(text,run)=>{const b=el("button",text);b.type="button";b.onclick=()=>run(b);add(bar,b)};
+  button("رجّع 10 ث",()=>audio.currentTime=Math.max(0,audio.currentTime-10));
+  button("قدّم 10 ث",()=>audio.currentTime+=10);
+  button("السرعة 1x",b=>{speed=speed>=2?1:speed+.25;audio.playbackRate=audio.defaultPlaybackRate=speed;b.textContent="السرعة "+speed+"x"});
+  audio.onloadedmetadata=()=>{try{const t=+localStorage.getItem(key);if(t<audio.duration-5)audio.currentTime=t}catch(e){}};
+  audio.ontimeupdate=()=>{try{localStorage.setItem(key,audio.currentTime)}catch(e){}};
+  // A link that is not a direct audio file cannot play here; the open button still works
+  audio.onerror=()=>box.replaceChildren(el("div","التسجيل مش بيشتغل هنا، دوس فتح","muted"));
+  add(box,audio,bar);return box;
+}
+// Only one recording plays at a time
+document.addEventListener("play",e=>document.querySelectorAll("audio").forEach(a=>{if(a!==e.target)a.pause()}),true);
 const fileCard=f=>{
   const open=f.path?sb.storage.from("files").getPublicUrl(f.path).data.publicUrl:f.url;
   const box=card(f.title,page==="subjects"?"":f.subject+" · "+kindName(f.type),"files",f,open);
@@ -126,6 +145,7 @@ const fileCard=f=>{
   add(actions,link(T("فتح","Open"),open,"open","file-btn"));
   if(f.path)add(actions,link(T("تنزيل","Download"),f.url,"down","file-btn main"));
   box.firstChild.after(actions);
+  if(f.type==="ريكوردات")actions.before(player(f,open));
   // Each subject gets its own color so the eye catches it
   if(page!=="subjects"){
     const sub=el("div",null,"file-meta"),tag=el("span",f.subject,"subject-tag");
@@ -339,6 +359,7 @@ const pages={
     const forms={
       files:()=>form("ملف أو ملخص",[["subject","المادة",null,names()],["type","القسم",null,TYPES],["title","اسم الملف","text"],["file","ارفع ملف من جهازك","file"],["url","أو حط لينك","url"]],async v=>{
         const item={subject_id:idOf(v.subject),type:v.type,title:v.title};
+        if(v.file.size>50*1024*1024)return "الملف أكبر من 50 ميجا، اضغطه الأول";
         if(v.file.size){
           const ext=(v.file.name.match(/\.[a-z0-9]+$/i)||[""])[0];
           item.path=Date.now()+ext;
@@ -508,6 +529,7 @@ function scheduleBox(){
   return box;
 }
 function render(){
+  view.querySelectorAll("audio").forEach(a=>a.pause());
   view.replaceChildren();
   const c=config(),closed=!ADMIN&&c.maint.on;
   brand(c);

@@ -651,3 +651,8 @@ main .card.file>div:first-child{overflow-wrap:break-word}
 .order{display:flex;gap:8px;margin-top:8px}
 .order button{padding:8px 16px;border:1px solid var(--border);border-radius:10px;background:var(--surface-2);color:var(--text);font:inherit;cursor:pointer}
 .order button:disabled{opacity:.35;cursor:default}
+.file .player{flex-basis:100%;width:100%}
+.player audio{width:100%}
+.player .order{flex-wrap:wrap}
+.card.file:has(.player){display:flex;flex-direction:column;align-items:stretch;gap:10px}
+.player .order button{flex:1;padding:8px}
