@@ -72,8 +72,15 @@ function config(){
   return {logo:c.logo||"VET",icon:c.icon||"🐾",
     order:c.order||Object.keys(SECTIONS),hidden:c.hidden||[],
     pinned:c.pinned||null,msg:{on:false,title:"",text:"",until:"",...c.msg},maint:{on:false,text:"",...c.maint},
+    tools:c.tools||TOOLS,
     people:PEOPLE.map((p,i)=>({...p,...(c.people||[])[i]}))};
 }
+const TOOLS=[
+  {on:true,icon:"📚",name:"Merck Veterinary Manual",url:"https://www.merckvetmanual.com",text:"مرجع للأمراض البيطرية وتشخيصها وعلاجها."},
+  {on:true,icon:"🔬",name:"Histology Guide",url:"https://histologyguide.com",text:"شرايح هستولوجي تكبّرها وتتنقل فيها كأنك على الميكروسكوب."},
+  {on:true,icon:"🧠",name:"Anki",url:"https://apps.ankiweb.net",text:"كروت مراجعة بتفكرك بالمعلومة قبل ما تنساها."},
+  {on:true,icon:"🔎",name:"PubMed",url:"https://pubmed.ncbi.nlm.nih.gov",text:"بحث في الأبحاث العلمية المنشورة."}];
+const shownTools=()=>config().tools.filter(t=>t.on&&isUrl(t.url));
 const isUrl=u=>/^https?:\/\//i.test(u||"");
 
 // Builds elements with textContent, so typed text is never run as HTML
@@ -237,6 +244,16 @@ function countdown(target){
 }
 
 const pages={
+  tools(){
+    const back=el("button","رجوع للرئيسية","tools-back"),grid=el("div",null,"tools-grid");
+    back.onclick=()=>history.back();
+    shownTools().forEach(t=>{
+      const a=el("a",null,"tool");a.href=t.url;a.target="_blank";a.rel="noopener";
+      add(a,el("span",t.icon||"✦","tool-icon"),el("strong",t.name),el("p",t.text),el("span","افتح الموقع","tool-go"));
+      add(grid,a);
+    });
+    add(view,add(el("section",null,"tools"),back,el("h1","أدوات الدكتور"),el("p","مواقع مختارة تساعدك في المذاكرة","tools-sub"),grid.children.length?grid:el("p","مفيش أدوات دلوقتي.")));
+  },
   home(){
     const c=config(),h=new Date().getHours();
     const hello=h>=5&&h<12?"صباح الخير يا دكتور":"مساء الخير يا دكتور";
@@ -446,6 +463,29 @@ function settingsForm(){
     return {old:p,show:field("إظهار الكارت",p.show,"checkbox"),name:field("الاسم",p.name),role:field("الوظيفة",p.role),
       wa:field("لينك الواتساب",p.wa,"url"),label:field("اسم اللينك التاني",p.label),link:field("اللينك التاني",p.link,"url"),file:field("تغيير الصورة","","file")};
   });
+  head("الأدوات");
+  const toolList=el("div",null,"tool-rows"),more=el("button","إضافة موقع");more.type="button";
+  const toolRow=t=>{
+    const box=el("details",null,"tool-row"),title=el("summary",t.name||"موقع جديد"),inputs={};
+    add(box,title);box.open=!t.name;
+    [["name","اسم الموقع","text"],["url","اللينك","url"],["text","شرح صغير","text"],["icon","الأيقونة (إيموجي)","text"],["on","إظهار","checkbox"]].forEach(([k,label,type])=>{
+      const i=el("input"),w=el("label",null,type==="checkbox"?"check":"field");i.type=type;
+      if(type==="checkbox")i.checked=t.on;else i.value=t[k]||"";
+      i.required=k==="name"||k==="url";inputs[k]=i;
+      add(w,...(type==="checkbox"?[i,el("span",label)]:[el("span",label,"muted"),i]));add(box,w);
+    });
+    const bar=el("div",null,"order"),button=(text,run)=>{const b=el("button",text);b.type="button";b.onclick=run;add(bar,b)};
+    button("▲ لفوق",()=>box.previousElementSibling?.before(box));
+    button("▼ لتحت",()=>box.nextElementSibling?.after(box));
+    button("مسح",()=>box.remove());
+    box.read=()=>({on:inputs.on.checked,name:inputs.name.value.trim(),url:inputs.url.value.trim(),text:inputs.text.value.trim(),icon:inputs.icon.value.trim()});
+    add(box,bar);add(toolList,box);
+    inputs.name.oninput=()=>title.textContent=inputs.name.value||"موقع جديد";
+  };
+  c.tools.forEach(toolRow);more.onclick=()=>toolRow({on:true});
+  const group=el("details",null,"tool-group");add(group,el("summary","مواقع الأدوات"),toolList,more);add(f,group);
+  // A required field inside a closed panel must be opened, or saving fails silently
+  f.addEventListener("invalid",e=>{for(let d=e.target.closest("details");d;d=d.parentElement.closest("details"))d.open=true},true);
   head("وضع الصيانة");
   const mOn=field("قفل المنصة للصيانة",c.maint.on,"checkbox"),mText=field("رسالة الصيانة",c.maint.text,"area");
   const button=el("button","حفظ","primary"),look=el("button","معاينة المنصة");look.type="button";add(f,look,button);
@@ -456,7 +496,7 @@ function settingsForm(){
       const settings={logo:logo.value.trim(),icon:icon.value.trim(),
         order:[...rows].sort((a,b)=>a.pos.value-b.pos.value).map(r=>r.k),hidden:rows.filter(r=>!r.on.checked).map(r=>r.k),
         pinned:db.news.find(n=>String(n.id)===pinned.value)?.id??null,
-        msg:{on:msgOn.checked,title:msgTitle.value.trim(),text:msgText.value.trim(),until:msgUntil.value},maint:{on:mOn.checked,text:mText.value.trim()},people:list};
+        msg:{on:msgOn.checked,title:msgTitle.value.trim(),text:msgText.value.trim(),until:msgUntil.value},maint:{on:mOn.checked,text:mText.value.trim()},people:list,tools:[...toolList.children].map(b=>b.read())};
       return {id:1,title1:t1.value.trim(),title2:t2.value.trim(),color:color.value,settings};
   };
   look.onclick=async()=>{try{preview(await collect())}catch(e){failed(e)}};
@@ -528,12 +568,17 @@ function scheduleBox(){
   }
   return box;
 }
+const fab=el("button",null,"tools-fab");fab.type="button";fab.hidden=true;
+add(fab,el("span","✦"),el("b","الأدوات"));document.body.append(fab);
+fab.onclick=()=>{history.pushState({tools:1},"");page="tools";render();scrollTo(0,0)};
+addEventListener("popstate",()=>{if(page==="tools"){page="home";render()}});
 function render(){
   view.querySelectorAll("audio").forEach(a=>a.pause());
   view.replaceChildren();
   const c=config(),closed=!ADMIN&&c.maint.on;
   brand(c);
   document.body.classList.toggle("maint",closed);
+  fab.hidden=ADMIN||closed||page!=="home"||!shownTools().length;
   if(closed)add(view,add(el("div",null,"card maint-card"),el("h1","راجعين قريب"),el("p",c.maint.text||"المنصة في صيانة دلوقتي.","muted")));
   else{pages[page]();if(!ADMIN)popup(c.msg)}
   if(db.site.color)root.style.setProperty("--accent",db.site.color);
