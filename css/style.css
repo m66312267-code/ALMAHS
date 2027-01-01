@@ -741,3 +741,6 @@ main .card.file>div:first-child{overflow-wrap:break-word}
 .room-bar{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;padding:10px;background:var(--surface);border:1px solid var(--border);border-radius:24px;position:sticky;bottom:0}
 @media(max-width:800px){.room-body{display:flex;flex-direction:column;flex:none}.room .stage{aspect-ratio:16/10;min-height:0}.room-side{overflow:visible}.room-bar{margin-top:auto}}
 .room-body.solo{grid-template-columns:minmax(0,1fr)}
+.ask{display:flex;gap:8px;width:100%;max-width:560px}
+.ask input{flex:1;min-width:0;font:inherit;font-size:16px;color:var(--text);background:var(--surface-2);border:1px solid var(--border);border-radius:999px;padding:8px 14px}
+.room-panel li{flex-wrap:wrap}

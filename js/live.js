@@ -40,9 +40,10 @@ async function enterLive(live,name){
     body=el("div",null,"room-body"),stage=el("div",null,"stage"),empty=el("p","في انتظار شير الدكتور…","stage-empty"),
     side=el("aside",null,"room-side"),bar=el("div",null,"room-bar");
   const panel=title=>{const box=el("section",null,"room-panel"),h=el("h3",title),list=el("ul");add(box,h,list);return{box,list,title:n=>h.textContent=title+" ("+n+")"}};
-  const handsPanel=panel("✋ رافعين إيدهم"),people=panel("👥 الحاضرين");
+  const asked=panel("❓ الأسئلة"),people=panel("👥 الحاضرين");
   const button=(parent,text,run,cls)=>{const b=el("button",text,cls);b.type="button";b.onclick=async()=>{b.disabled=true;try{await run(b)}catch(e){failed(e)}b.disabled=false};add(parent,b);return b};
-  const hands=new Map();
+  const questions=new Map(),lastAsk=new Map(),voted=new Set();
+  let shown=[];
   let room,host=false,token,beat,ears;
   // Closing or reloading the host page ends the live
   const warn=e=>{e.preventDefault();e.returnValue=""};
@@ -61,25 +62,49 @@ async function enterLive(live,name){
     const {Room,RoomEvent}=LivekitClient;
     room=new Room({adaptiveStream:true});
     const me=()=>room.localParticipant;
-    const grant=async(p,allow)=>{await liveCall({action:"grant",live:live.id,identity:p.identity,allow});hands.delete(p.identity);draw()};
-    const row=(list,p,label)=>{const li=el("li"),actions=el("div",null,"room-actions");add(li,el("span",label),actions);add(list,li);return actions};
+    const isDoctor=p=>!!p?.identity.startsWith("host-");
+    const row=(list,label)=>{const li=el("li"),actions=el("div",null,"room-actions");add(li,el("span",label),actions);add(list,li);return actions};
+    const send=(msg,to)=>me().publishData(new TextEncoder().encode(JSON.stringify(msg)),{reliable:true,...(to&&{destinationIdentities:to})});
+    const doctors=()=>[...room.remoteParticipants.values()].filter(isDoctor).map(p=>p.identity);
     const draw=()=>{
       const all=[...room.remoteParticipants.values()];
-      people.title(all.length+1);status.textContent="المتصلين: "+(all.length+1);
-      people.list.replaceChildren();row(people.list,me(),"أنت");
-      all.forEach(p=>{
-        const doctor=p.identity.startsWith("host-"),can=!!p.permissions?.canPublish;
-        const actions=row(people.list,p,(doctor?"👨‍⚕️ ":p.isMicrophoneEnabled?"🎙️ ":"")+(p.name||"طالب"));
-        if(host&&!doctor)button(actions,can?"اسحب المايك":"اديله المايك",()=>grant(p,!can),can?"danger":"");
+      status.textContent="المتصلين: "+(all.length+1);
+      if(host){
+        people.title(all.length+1);people.list.replaceChildren();row(people.list,"أنت");
+        all.forEach(p=>row(people.list,(isDoctor(p)?"👨‍⚕️ ":"")+(p.name||"طالب")));
+      }
+      const qs=host?[...questions.values()].sort((a,b)=>b.voters.size-a.voters.size):shown;
+      asked.title(qs.length);asked.list.replaceChildren();
+      qs.forEach(q=>{
+        const votes=host?q.voters.size:q.votes;
+        const actions=row(asked.list,(host?q.name+": ":"")+q.text+(votes?"  👍 "+votes:""));
+        if(host){
+          if(!q.shown)button(actions,"اعرضه للكل",()=>{q.shown=true;return publish()},"primary");
+          button(actions,"اتجاوب",()=>{questions.delete(q.id);return publish()});
+        }else{
+          button(actions,"عندي نفس السؤال 👍",async()=>{await send({t:"vote",id:q.id},doctors());voted.add(q.id);draw()}).disabled=voted.has(q.id);
+        }
       });
-      handsPanel.title(hands.size);
-      handsPanel.list.replaceChildren();
-      hands.forEach(p=>{
-        const actions=row(handsPanel.list,p,p.name||"طالب");
-        button(actions,"اسمح",()=>grant(p,true),"primary");
-        button(actions,"نزّل",()=>{hands.delete(p.identity);draw()});
-      });
-      if(!hands.size)add(handsPanel.list,el("li","محدش رافع إيده","muted"));
+      if(!qs.length)add(asked.list,el("li",host?"مفيش أسئلة لسه":"الأسئلة اللي الدكتور يعرضها هتظهر هنا","muted"));
+    };
+    // The doctor's screen holds the questions and sends students only the shown ones
+    const publish=(to)=>{draw();return send({t:"list",qs:[...questions.values()].filter(q=>q.shown).map(q=>({id:q.id,text:q.text,votes:q.voters.size}))},to).catch(failed)};
+    const receive=(data,p)=>{
+      let m;try{m=JSON.parse(new TextDecoder().decode(data))}catch(e){return}
+      if(!p)return;
+      if(host){
+        if(isDoctor(p))return;
+        if(m.t==="vote"){const q=questions.get(m.id);if(q?.shown){q.voters.add(p.identity);publish()}return}
+        const text=String(m.text||"").trim().slice(0,200);
+        if(m.t!=="ask"||!text||Date.now()-(lastAsk.get(p.identity)||0)<29000)return;
+        lastAsk.set(p.identity,Date.now());
+        const id=p.identity+"-"+Date.now();
+        questions.set(id,{id,text,name:p.name||"طالب",voters:new Set(),shown:false});
+        draw();toast("سؤال جديد");send({t:"got"},[p.identity]).catch(()=>{});
+      }else if(isDoctor(p)){
+        if(m.t==="list"){shown=m.qs;draw()}
+        if(m.t==="got")toast("سؤالك وصل للدكتور");
+      }
     };
     const syncs=[],sync=()=>syncs.forEach(f=>f());
     const control=(on,off,prop,method)=>{
@@ -87,25 +112,17 @@ async function enterLive(live,name){
       const f=()=>{b.textContent=me()[prop]?off:on;b.classList.toggle("active",me()[prop])};
       syncs.push(f);return{b,f};
     };
-    let mic,raise;
-    room.on(RoomEvent.TrackSubscribed,track=>{add(track.kind==="video"?stage:screen,track.attach());empty.hidden=!!stage.querySelector("video");draw()})
-      .on(RoomEvent.TrackUnsubscribed,track=>{track.detach().forEach(x=>x.remove());empty.hidden=!!stage.querySelector("video");draw()})
-      .on(RoomEvent.TrackMuted,()=>{draw();sync()}).on(RoomEvent.TrackUnmuted,()=>{draw();sync()})
+    room.on(RoomEvent.TrackSubscribed,track=>{add(track.kind==="video"?stage:screen,track.attach());empty.hidden=!!stage.querySelector("video")})
+      .on(RoomEvent.TrackUnsubscribed,track=>{track.detach().forEach(x=>x.remove());empty.hidden=!!stage.querySelector("video")})
+      .on(RoomEvent.TrackMuted,sync).on(RoomEvent.TrackUnmuted,sync)
       .on(RoomEvent.LocalTrackPublished,pub=>{if(pub.track.kind==="video"){add(stage,pub.track.attach());empty.hidden=true}sync()})
       // Also fires when sharing is stopped from the browser's own bar
       .on(RoomEvent.LocalTrackUnpublished,pub=>{pub.track?.detach().forEach(x=>x.remove());empty.hidden=!!stage.querySelector("video");sync()})
-      .on(RoomEvent.ParticipantConnected,draw)
-      .on(RoomEvent.ParticipantDisconnected,p=>{hands.delete(p.identity);draw()})
+      // A newcomer gets the questions already on screen
+      .on(RoomEvent.ParticipantConnected,p=>{draw();if(host)setTimeout(()=>publish([p.identity]),1500)})
+      .on(RoomEvent.ParticipantDisconnected,draw)
       .on(RoomEvent.Disconnected,()=>{if(screen.isConnected){cleanup();toast("اللايف انتهى أو الاتصال فصل")}})
-      .on(RoomEvent.DataReceived,(_,p)=>{if(host&&p){hands.set(p.identity,p);draw()}})
-      .on(RoomEvent.ParticipantPermissionsChanged,(_,p)=>{
-        draw();
-        if(host||p!==me())return;
-        const can=!!p.permissions?.canPublish;
-        if(can&&!mic){mic=control("🎙️ افتح المايك","🔇 اقفل المايك","isMicrophoneEnabled","setMicrophoneEnabled");toast("الدكتور سمحلك تتكلم")}
-        if(!can&&mic){mic.b.remove();syncs.splice(syncs.indexOf(mic.f),1);mic=null}
-        raise.disabled=can;
-      });
+      .on(RoomEvent.DataReceived,receive);
     // Keep every remote voice subscribed, attached and playing
     const hear=()=>{
       room.remoteParticipants.forEach(p=>p.audioTrackPublications.forEach(pub=>{
@@ -122,11 +139,10 @@ async function enterLive(live,name){
     if(!screen.isConnected)return room.disconnect();
     unlock();ears=setInterval(hear,2000);
     if(host){
-      add(side,handsPanel.box,people.box);add(body,side);
+      add(side,asked.box,people.box);add(body,side);
       control("🎙️ افتح المايك","🔇 اقفل المايك","isMicrophoneEnabled","setMicrophoneEnabled");
       if(navigator.mediaDevices?.getDisplayMedia)control("🖥️ شير سكرين","⏹️ وقّف الشير","isScreenShareEnabled","setScreenShareEnabled");
       else empty.textContent="الشير سكرين محتاج كمبيوتر";
-      button(bar,"🔕 اقفل كل المايكات",async()=>{for(const p of room.remoteParticipants.values())if(!p.identity.startsWith("host-")&&p.permissions?.canPublish)await grant(p,false)});
       const end=async()=>{
         if(!confirm("تنهي اللايف للكل؟"))return;
         const stillOpen=async()=>(await openLives()).some(l=>l.id===live.id);
@@ -146,15 +162,20 @@ async function enterLive(live,name){
       await refresh();beat=setInterval(refresh,60000);
       addEventListener("beforeunload",warn);addEventListener("pagehide",closing);
     }else{
-      body.classList.add("solo");
       // Students leave as soon as the live is marked as ended
       beat=setInterval(()=>openLives().then(r=>{if(screen.isConnected&&!r.some(l=>l.id===live.id)){leave();toast("اللايف انتهى")}}).catch(()=>{}),5000);
-      raise=button(bar,"✋ ارفع إيدك",async()=>{
-        const to=[...room.remoteParticipants.keys()].filter(id=>id.startsWith("host-"));
-        if(!to.length)return toast("الدكتور لسه مدخلش");
-        await me().publishData(new Uint8Array([1]),{reliable:true,destinationIdentities:to});
-        toast("طلبك وصل للدكتور");
-      });
+      const form=el("form",null,"ask"),input=el("input"),submit=el("button","اسأل","primary");
+      input.maxLength=200;input.required=true;input.placeholder="اكتب سؤالك…";input.setAttribute("aria-label","سؤالك");
+      add(form,input,submit);add(bar,form);add(side,asked.box);add(body,side);
+      let next=0;
+      form.onsubmit=async e=>{
+        e.preventDefault();
+        const text=input.value.trim(),wait=Math.ceil((next-Date.now())/1000);
+        if(!text)return;
+        if(wait>0)return toast("استنى "+wait+" ثانية قبل السؤال اللي بعده");
+        if(!doctors().length)return toast("الدكتور لسه مدخلش");
+        try{await send({t:"ask",text},doctors());next=Date.now()+30000;input.value=""}catch(err){failed(err)}
+      };
     }
     draw();
   }catch(e){failed(e);status.textContent="مقدرناش ندخل: "+e.message}
