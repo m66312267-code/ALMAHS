@@ -704,3 +704,13 @@ main .card.file>div:first-child{overflow-wrap:break-word}
   .tool p{font-size:.72rem;line-height:1.6}
   .tool-go{padding:5px 14px;font-size:.75rem}
 }
+
+/* Live lectures */
+.live-banner{max-width:720px;margin:calc(84px + env(safe-area-inset-top,0px)) auto 0;padding:0 16px;display:grid;gap:8px}
+.live-banner[hidden]{display:none}
+.live-banner button{width:100%;border:2px solid #e5484d;color:var(--text);font:700 1rem Cairo,sans-serif;cursor:pointer}
+.room{position:fixed;inset:0;z-index:120;overflow:auto;padding:16px;background:var(--surface);color:var(--text);text-align:center}
+.room .stage video{width:100%;max-height:60vh;background:#000;border-radius:12px}
+.room .order{justify-content:center;flex-wrap:wrap}
+.live-banner:not([hidden]):has(button)+main{padding-top:12px}
+.live-banner:empty{display:none}

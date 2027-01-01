@@ -342,10 +342,12 @@ const pages={
     const out=el("button","تسجيل خروج");out.onclick=async()=>{await sb.auth.signOut();signedIn=false;unlocked=false;render()};
     add(view,el("h1",T("لوحة التحكم","Dashboard")),out);
     const bar=el("div",null,"tabs");
-    [["overview","نظرة عامة"],["subjects","المواد"],["settings","الإعدادات"],["files","الملفات"],["exams","الجدول"],["news","الإعلانات"]].forEach(([id,name])=>{
+    [["overview","نظرة عامة"],["subjects","المواد"],["settings","الإعدادات"],["files","الملفات"],["exams","الجدول"],["news","الإعلانات"],["lives","اللايفات"]].filter(([id])=>!mySubjects||id==="lives").forEach(([id,name])=>{
       const b=el("button",name,id===tab?"primary":"");b.onclick=()=>{tab=id;unlocked=false;render()};add(bar,b);
     });
     add(view,bar);
+    if(mySubjects)tab="lives";
+    if(tab==="lives"){add(view,livesTab());return}
     if(tab==="overview"){
       const k=el("div",null,"grid");
       [[db.files.length,"ملفات"],[upcoming().length,"امتحانات جاية"],[db.news.length,"إعلانات"]].forEach(([n,t])=>add(k,add(el("div",null,"card"),el("b",String(n),"kpi"),el("div",t,"muted"))));
@@ -603,16 +605,24 @@ const saved=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
 theme.checked=saved("theme")==="light";
 root.dataset.theme=theme.checked?"light":"dark";
 theme.onchange=()=>{root.dataset.theme=theme.checked?"light":"dark";save("theme",root.dataset.theme)};
+let mySubjects=null; // null means an admin: every subject
 async function checkAdmin(){
   const {data:{session}}=await sb.auth.getSession();
   if(!session)return;
   signedIn=(await sb.rpc("is_admin")).data===true;
-  if(!signedIn){await sb.auth.signOut();toast("الحساب ده مش أدمن")}
+  mySubjects=null;
+  if(!signedIn){
+    const {data}=await sb.from("doctors").select("subject_id");
+    if(data?.length){mySubjects=data.map(d=>d.subject_id);signedIn=true;tab="lives"}
+    else{await sb.auth.signOut();toast("الحساب ده مش أدمن ولا دكتور")}
+  }
 }
 (async()=>{
   view.append(el("p","جاري التحميل...","card muted"));
   try{
     await load();
+    // live.js comes after this file, so wait until it has run
+    if(document.readyState==="loading")await new Promise(r=>document.addEventListener("DOMContentLoaded",r));
     if(!ADMIN&&location.search==="?preview")Object.assign(db.site,JSON.parse(sessionStorage.getItem("preview")||"{}"));
     if(ADMIN)await checkAdmin();render();
   }
