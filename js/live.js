@@ -127,13 +127,28 @@ async function enterLive(live,name){
       if(navigator.mediaDevices?.getDisplayMedia)control("🖥️ شير سكرين","⏹️ وقّف الشير","isScreenShareEnabled","setScreenShareEnabled");
       else empty.textContent="الشير سكرين محتاج كمبيوتر";
       button(bar,"🔕 اقفل كل المايكات",async()=>{for(const p of room.remoteParticipants.values())if(!p.identity.startsWith("host-")&&p.permissions?.canPublish)await grant(p,false)});
-      button(bar,"إنهاء اللايف",async()=>{if(!confirm("تنهي اللايف للكل؟"))return;await liveCall({action:"end",live:live.id});leave();render()},"danger");
-      exit.textContent="خروج من غير إنهاء";
+      const end=async()=>{
+        if(!confirm("تنهي اللايف للكل؟"))return;
+        const stillOpen=async()=>(await openLives()).some(l=>l.id===live.id);
+        let error;
+        try{await liveCall({action:"end",live:live.id})}catch(e){error=e}
+        if(await stillOpen()){
+          // The function did not close the row, so try directly
+          await sb.from("lives").update({ended_at:new Date().toISOString()}).eq("id",live.id);
+          if(await stillOpen())throw error||new Error("اللايف متقفلش، راجع دالة livekit-token");
+        }
+        leave();render();
+      };
+      button(bar,"إنهاء اللايف",end,"danger");
+      // The top button ends the live too, so it cannot be left running by mistake
+      exit.textContent="إنهاء اللايف";exit.classList.add("danger");exit.onclick=()=>end().catch(failed);
       const refresh=async()=>token=(await sb.auth.getSession()).data.session?.access_token;
       await refresh();beat=setInterval(refresh,60000);
       addEventListener("beforeunload",warn);addEventListener("pagehide",closing);
     }else{
       body.classList.add("solo");
+      // Students leave as soon as the live is marked as ended
+      beat=setInterval(()=>openLives().then(r=>{if(screen.isConnected&&!r.some(l=>l.id===live.id)){leave();toast("اللايف انتهى")}}).catch(()=>{}),5000);
       raise=button(bar,"✋ ارفع إيدك",async()=>{
         const to=[...room.remoteParticipants.keys()].filter(id=>id.startsWith("host-"));
         if(!to.length)return toast("الدكتور لسه مدخلش");
