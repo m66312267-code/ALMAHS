@@ -36,70 +36,100 @@ function livesTab(){
 
 async function enterLive(live,name){
   if(document.querySelector(".room"))return;
-  const screen=el("div",null,"room"),status=el("p","جاري الدخول...","muted"),stage=el("div",null,"stage"),hands=el("div"),bar=el("div",null,"order");
-  const button=(text,run)=>{const b=el("button",text);b.type="button";b.onclick=async()=>{try{await run(b)}catch(e){failed(e)}};add(bar,b);return b};
-  let room;
-  const leave=()=>{screen.remove();room?.disconnect()};
-  add(screen,el("h2",liveName(live.subject_id)+" · "+live.kind),status,stage,hands,bar);
+  const screen=el("div",null,"room"),head=el("div",null,"room-head"),status=el("span","جاري الدخول...","room-count"),
+    body=el("div",null,"room-body"),stage=el("div",null,"stage"),empty=el("p","في انتظار شير الدكتور…","stage-empty"),
+    side=el("aside",null,"room-side"),bar=el("div",null,"room-bar");
+  const panel=title=>{const box=el("section",null,"room-panel"),h=el("h3",title),list=el("ul");add(box,h,list);return{box,list,title:n=>h.textContent=title+" ("+n+")"}};
+  const handsPanel=panel("✋ رافعين إيدهم"),people=panel("👥 الحاضرين");
+  const button=(parent,text,run,cls)=>{const b=el("button",text,cls);b.type="button";b.onclick=async()=>{b.disabled=true;try{await run(b)}catch(e){failed(e)}b.disabled=false};add(parent,b);return b};
+  const hands=new Map();
+  let room,host=false,token,beat;
+  // Closing or reloading the host page ends the live
+  const warn=e=>{e.preventDefault();e.returnValue=""};
+  const closing=()=>{if(token)fetch(sb.supabaseUrl+"/functions/v1/livekit-token",{method:"POST",keepalive:true,headers:{"Content-Type":"application/json",apikey:sb.supabaseKey,Authorization:"Bearer "+token},body:JSON.stringify({action:"end",live:live.id})})};
+  const cleanup=()=>{clearInterval(beat);removeEventListener("beforeunload",warn);removeEventListener("pagehide",closing);screen.remove()};
+  const leave=()=>{cleanup();room?.disconnect()};
+  const exit=button(head,"خروج",leave,"room-exit");
+  add(head,el("span","● مباشر","room-badge"),el("h2",liveName(live.subject_id)+" · "+live.kind),status);
+  add(stage,empty);add(side,people.box);add(body,stage,side);add(screen,head,body,bar);
   document.body.append(screen);
-  const exit=button("خروج",leave);
   try{
     if(!window.LivekitClient)await new Promise((done,fail)=>{
       const t=el("script");t.src="https://cdn.jsdelivr.net/npm/livekit-client@2.5.7/dist/livekit-client.umd.min.js";t.onload=done;t.onerror=()=>{t.remove();fail(new Error("مكتبة اللايف متحملتش"))};document.head.append(t);
     });
-    const {url,token,host}=await liveCall({live:live.id,name});
+    const res=await liveCall({live:live.id,name});host=res.host;
     const {Room,RoomEvent}=LivekitClient;
     room=new Room({adaptiveStream:true});
-    const count=()=>status.textContent="المتصلين: "+(room.remoteParticipants.size+1);
-    const toggle=(b,on,off,method)=>async()=>{const next=!b.dataset.on;await room.localParticipant[method](next);b.dataset.on=next?"1":"";b.textContent=next?off:on};
-    const control=(on,off,method)=>{const b=button(on,()=>{});b.onclick=()=>toggle(b,on,off,method)().catch(failed);return b};
+    const me=()=>room.localParticipant;
+    const grant=async(p,allow)=>{await liveCall({action:"grant",live:live.id,identity:p.identity,allow});hands.delete(p.identity);draw()};
+    const row=(list,p,label)=>{const li=el("li"),actions=el("div",null,"room-actions");add(li,el("span",label),actions);add(list,li);return actions};
+    const draw=()=>{
+      const all=[...room.remoteParticipants.values()];
+      people.title(all.length+1);status.textContent="المتصلين: "+(all.length+1);
+      people.list.replaceChildren();row(people.list,me(),"أنت");
+      all.forEach(p=>{
+        const doctor=p.identity.startsWith("host-"),can=!!p.permissions?.canPublish;
+        const actions=row(people.list,p,(doctor?"👨‍⚕️ ":p.isMicrophoneEnabled?"🎙️ ":"")+(p.name||"طالب"));
+        if(host&&!doctor)button(actions,can?"اسحب المايك":"اديله المايك",()=>grant(p,!can),can?"danger":"");
+      });
+      handsPanel.title(hands.size);
+      handsPanel.list.replaceChildren();
+      hands.forEach(p=>{
+        const actions=row(handsPanel.list,p,p.name||"طالب");
+        button(actions,"اسمح",()=>grant(p,true),"primary");
+        button(actions,"نزّل",()=>{hands.delete(p.identity);draw()});
+      });
+      if(!hands.size)add(handsPanel.list,el("li","محدش رافع إيده","muted"));
+    };
+    const syncs=[],sync=()=>syncs.forEach(f=>f());
+    const control=(on,off,prop,method)=>{
+      const b=button(bar,on,async()=>{await me()[method](!me()[prop]);sync()});
+      const f=()=>{b.textContent=me()[prop]?off:on;b.classList.toggle("active",me()[prop])};
+      syncs.push(f);return{b,f};
+    };
     let mic,raise;
-    room.on(RoomEvent.TrackSubscribed,track=>add(track.kind==="video"?stage:screen,track.attach()))
-      .on(RoomEvent.TrackUnsubscribed,track=>track.detach().forEach(x=>x.remove()))
-      .on(RoomEvent.ParticipantConnected,count).on(RoomEvent.ParticipantDisconnected,count)
-      .on(RoomEvent.Disconnected,()=>{if(screen.isConnected){screen.remove();toast("اللايف انتهى أو الاتصال فصل")}})
-      .on(RoomEvent.DataReceived,(_,p)=>{
-        // Only a raised hand is ever sent, and only to the host
-        if(!host||!p||hands.querySelector('[data-id="'+p.identity+'"]'))return;
-        const row=el("div",null,"order"),b=el("button","اسمح لـ "+p.name+" ✋");row.dataset.id=p.identity;
-        let allowed=false;
-        b.onclick=async()=>{
-          try{
-            await liveCall({action:"grant",live:live.id,identity:p.identity,allow:!allowed});
-            allowed=!allowed;
-            if(allowed)b.textContent="اقفل مايك "+p.name;else row.remove();
-          }catch(e){failed(e)}
-        };
-        add(row,b);add(hands,row);
-      })
+    room.on(RoomEvent.TrackSubscribed,track=>{add(track.kind==="video"?stage:screen,track.attach());empty.hidden=!!stage.querySelector("video");draw()})
+      .on(RoomEvent.TrackUnsubscribed,track=>{track.detach().forEach(x=>x.remove());empty.hidden=!!stage.querySelector("video");draw()})
+      .on(RoomEvent.TrackMuted,()=>{draw();sync()}).on(RoomEvent.TrackUnmuted,()=>{draw();sync()})
+      .on(RoomEvent.LocalTrackPublished,pub=>{if(pub.track.kind==="video"){add(stage,pub.track.attach());empty.hidden=true}sync()})
+      // Also fires when sharing is stopped from the browser's own bar
+      .on(RoomEvent.LocalTrackUnpublished,pub=>{pub.track?.detach().forEach(x=>x.remove());empty.hidden=!!stage.querySelector("video");sync()})
+      .on(RoomEvent.ParticipantConnected,draw)
+      .on(RoomEvent.ParticipantDisconnected,p=>{hands.delete(p.identity);draw()})
+      .on(RoomEvent.Disconnected,()=>{if(screen.isConnected){cleanup();toast("اللايف انتهى أو الاتصال فصل")}})
+      .on(RoomEvent.DataReceived,(_,p)=>{if(host&&p){hands.set(p.identity,p);draw()}})
       .on(RoomEvent.ParticipantPermissionsChanged,(_,p)=>{
-        if(host||p!==room.localParticipant)return;
+        draw();
+        if(host||p!==me())return;
         const can=!!p.permissions?.canPublish;
-        if(can&&!mic){mic=control("افتح المايك","اقفل المايك","setMicrophoneEnabled");toast("الدكتور سمحلك تتكلم")}
-        if(!can&&mic){mic.remove();mic=null}
+        if(can&&!mic){mic=control("🎙️ افتح المايك","🔇 اقفل المايك","isMicrophoneEnabled","setMicrophoneEnabled");toast("الدكتور سمحلك تتكلم")}
+        if(!can&&mic){mic.b.remove();syncs.splice(syncs.indexOf(mic.f),1);mic=null}
         raise.disabled=can;
       });
-    await room.connect(url,token);
+    await room.connect(res.url,res.token);
     if(!screen.isConnected)return room.disconnect();
-    count();
     if(host){
-      control("افتح المايك","اقفل المايك","setMicrophoneEnabled");
-      if(navigator.mediaDevices?.getDisplayMedia)control("شير سكرين","وقّف الشير","setScreenShareEnabled");
-      else add(screen,el("p","الشير سكرين محتاج كمبيوتر","muted"));
-      room.on(RoomEvent.LocalTrackPublished,pub=>{if(pub.track.kind==="video")add(stage,pub.track.attach())})
-        .on(RoomEvent.LocalTrackUnpublished,pub=>pub.track?.detach().forEach(x=>x.remove()));
-      button("إنهاء اللايف",async()=>{await liveCall({action:"end",live:live.id});leave();render()});
+      side.prepend(handsPanel.box);
+      control("🎙️ افتح المايك","🔇 اقفل المايك","isMicrophoneEnabled","setMicrophoneEnabled");
+      if(navigator.mediaDevices?.getDisplayMedia)control("🖥️ شير سكرين","⏹️ وقّف الشير","isScreenShareEnabled","setScreenShareEnabled");
+      else empty.textContent="الشير سكرين محتاج كمبيوتر";
+      button(bar,"🔕 اقفل كل المايكات",async()=>{for(const p of room.remoteParticipants.values())if(!p.identity.startsWith("host-")&&p.permissions?.canPublish)await grant(p,false)});
+      button(bar,"إنهاء اللايف",async()=>{if(!confirm("تنهي اللايف للكل؟"))return;await liveCall({action:"end",live:live.id});leave();render()},"danger");
       exit.textContent="خروج من غير إنهاء";
+      const refresh=async()=>token=(await sb.auth.getSession()).data.session?.access_token;
+      await refresh();beat=setInterval(refresh,60000);
+      addEventListener("beforeunload",warn);addEventListener("pagehide",closing);
     }else{
-      raise=button("ارفع إيدك ✋",async()=>{
+      raise=button(bar,"✋ ارفع إيدك",async()=>{
         const to=[...room.remoteParticipants.keys()].filter(id=>id.startsWith("host-"));
         if(!to.length)return toast("الدكتور لسه مدخلش");
-        await room.localParticipant.publishData(new Uint8Array([1]),{reliable:true,destinationIdentities:to});
+        await me().publishData(new Uint8Array([1]),{reliable:true,destinationIdentities:to});
         toast("طلبك وصل للدكتور");
       });
       // Browsers block sound until the person taps something
-      button("شغّل الصوت 🔊",()=>room.startAudio());
+      button(bar,"🔊 شغّل الصوت",()=>room.startAudio());
     }
+    draw();
   }catch(e){failed(e);status.textContent="مقدرناش ندخل: "+e.message}
 }
 
