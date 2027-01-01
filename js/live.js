@@ -43,15 +43,15 @@ async function enterLive(live,name){
   const handsPanel=panel("✋ رافعين إيدهم"),people=panel("👥 الحاضرين");
   const button=(parent,text,run,cls)=>{const b=el("button",text,cls);b.type="button";b.onclick=async()=>{b.disabled=true;try{await run(b)}catch(e){failed(e)}b.disabled=false};add(parent,b);return b};
   const hands=new Map();
-  let room,host=false,token,beat;
+  let room,host=false,token,beat,ears;
   // Closing or reloading the host page ends the live
   const warn=e=>{e.preventDefault();e.returnValue=""};
   const closing=()=>{if(token)fetch(sb.supabaseUrl+"/functions/v1/livekit-token",{method:"POST",keepalive:true,headers:{"Content-Type":"application/json",apikey:sb.supabaseKey,Authorization:"Bearer "+token},body:JSON.stringify({action:"end",live:live.id})})};
-  const cleanup=()=>{clearInterval(beat);removeEventListener("beforeunload",warn);removeEventListener("pagehide",closing);screen.remove()};
+  const cleanup=()=>{clearInterval(beat);clearInterval(ears);removeEventListener("beforeunload",warn);removeEventListener("pagehide",closing);screen.remove()};
   const leave=()=>{cleanup();room?.disconnect()};
   const exit=button(head,"خروج",leave,"room-exit");
   add(head,el("span","● مباشر","room-badge"),el("h2",liveName(live.subject_id)+" · "+live.kind),status);
-  add(stage,empty);add(side,people.box);add(body,stage,side);add(screen,head,body,bar);
+  add(stage,empty);add(body,stage);add(screen,head,body,bar);
   document.body.append(screen);
   try{
     if(!window.LivekitClient)await new Promise((done,fail)=>{
@@ -106,10 +106,23 @@ async function enterLive(live,name){
         if(!can&&mic){mic.b.remove();syncs.splice(syncs.indexOf(mic.f),1);mic=null}
         raise.disabled=can;
       });
+    // Keep every remote voice subscribed, attached and playing
+    const hear=()=>{
+      room.remoteParticipants.forEach(p=>p.audioTrackPublications.forEach(pub=>{
+        if(!pub.isSubscribed)pub.setSubscribed(true);
+        else if(pub.track&&!pub.track.attachedElements.length)add(screen,pub.track.attach());
+      }));
+      screen.querySelectorAll("audio").forEach(a=>{if(a.paused)a.play().catch(()=>{})});
+    };
+    // A browser that blocks sound lifts the block on the next tap anywhere in the room
+    const unlock=()=>{room.startAudio().catch(()=>{});hear()};
+    screen.addEventListener("click",unlock);
+    room.on(RoomEvent.AudioPlaybackStatusChanged,()=>{if(!room.canPlaybackAudio)toast("دوس في أي مكان عشان الصوت يشتغل")});
     await room.connect(res.url,res.token);
     if(!screen.isConnected)return room.disconnect();
+    unlock();ears=setInterval(hear,2000);
     if(host){
-      side.prepend(handsPanel.box);
+      add(side,handsPanel.box,people.box);add(body,side);
       control("🎙️ افتح المايك","🔇 اقفل المايك","isMicrophoneEnabled","setMicrophoneEnabled");
       if(navigator.mediaDevices?.getDisplayMedia)control("🖥️ شير سكرين","⏹️ وقّف الشير","isScreenShareEnabled","setScreenShareEnabled");
       else empty.textContent="الشير سكرين محتاج كمبيوتر";
@@ -120,14 +133,13 @@ async function enterLive(live,name){
       await refresh();beat=setInterval(refresh,60000);
       addEventListener("beforeunload",warn);addEventListener("pagehide",closing);
     }else{
+      body.classList.add("solo");
       raise=button(bar,"✋ ارفع إيدك",async()=>{
         const to=[...room.remoteParticipants.keys()].filter(id=>id.startsWith("host-"));
         if(!to.length)return toast("الدكتور لسه مدخلش");
         await me().publishData(new Uint8Array([1]),{reliable:true,destinationIdentities:to});
         toast("طلبك وصل للدكتور");
       });
-      // Browsers block sound until the person taps something
-      button(bar,"🔊 شغّل الصوت",()=>room.startAudio());
     }
     draw();
   }catch(e){failed(e);status.textContent="مقدرناش ندخل: "+e.message}
