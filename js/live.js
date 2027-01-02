@@ -110,6 +110,27 @@ async function enterLive(live,name){
     const clearPoll=()=>{poll=null;drawPoll();return send({t:"pollClear"}).catch(failed)};
     const sendPoll=to=>poll&&send({t:"poll",id:poll.id,q:poll.q,opts:poll.opts,done:poll.done,result:poll.result},to).catch(failed);
     const startPoll=(q,opts,secret)=>{poll={id:String(Date.now()),q,opts,secret,done:false,answers:new Map()};drawPoll();return sendPoll()};
+    // Handout: everyone renders the same PDF page, so only the address and page number travel
+    let doc=null,pdf=null,pdfUrl="",turn=0,pageLabel=null;
+    const sendDoc=to=>send({t:"doc",url:doc?.url,page:doc?.page},to).catch(failed);
+    const drawDoc=async()=>{
+      const mine=++turn;
+      stage.classList.toggle("has-doc",!!doc);
+      if(!doc){stage.querySelector(".doc")?.remove();placeholder();return}
+      if(!window.pdfjsLib)await new Promise((done,fail)=>{
+        const t=el("script");t.src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js";t.onload=done;t.onerror=()=>{t.remove();fail(new Error("عارض الملزمة متحملش"))};document.head.append(t);
+      });
+      pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+      if(pdfUrl!==doc?.url){const url=doc?.url;const next=await pdfjsLib.getDocument({url,isEvalSupported:false}).promise;if(mine!==turn)return;pdf=next;pdfUrl=url}
+      const number=Math.min(Math.max(doc.page,1),pdf.numPages),sheet=await pdf.getPage(number);
+      const viewport=sheet.getViewport({scale:1600/sheet.getViewport({scale:1}).width}),canvas=el("canvas",null,"doc");
+      canvas.width=viewport.width;canvas.height=viewport.height;
+      await sheet.render({canvasContext:canvas.getContext("2d"),viewport}).promise;
+      if(mine!==turn)return;
+      stage.querySelector(".doc")?.remove();stage.prepend(canvas);placeholder();
+      if(host){doc.page=number;if(pageLabel)pageLabel.textContent=number+" / "+pdf.numPages}
+    };
+    const present=(url,page)=>{doc=url?{url,page}:null;drawDoc().catch(failed);return sendDoc()};
     // The doctor's screen holds the questions and sends students only the shown ones
     const publish=(to)=>{draw();return send({t:"list",open:asking,qs:[...questions.values()].filter(q=>q.shown).map(q=>({id:q.id,text:q.text,votes:q.voters.size}))},to).catch(failed)};
     const receive=(data,p)=>{
@@ -131,6 +152,11 @@ async function enterLive(live,name){
           shown=m.qs;draw();
           if(askBox){askBox.input.disabled=askBox.submit.disabled=!m.open;askBox.input.placeholder=m.open?"اكتب سؤالك…":"الدكتور قافل الأسئلة دلوقتي"}
         }
+        if(m.t==="doc"){
+          // Only files from the platform's own storage are opened
+          doc=typeof m.url==="string"&&m.url.startsWith(sb.supabaseUrl+"/storage/v1/object/public/files/")?{url:m.url,page:+m.page||1}:null;
+          drawDoc().catch(failed);
+        }
         if(m.t==="pollClear"){poll=null;drawPoll()}
         if(m.t==="poll"){poll={...m,mine:poll?.id===m.id?poll.mine:undefined};drawPoll()}
         if(m.t==="got")toast("سؤالك وصل للدكتور");
@@ -150,7 +176,7 @@ async function enterLive(live,name){
       syncs.push(f);return{b,f};
     };
     // A camera that is switched off stays published but muted, so hide its picture
-    const placeholder=()=>empty.hidden=!!stage.querySelector("video:not([hidden])");
+    const placeholder=()=>empty.hidden=!!stage.querySelector("video:not([hidden]),.doc");
     const show=(track,muted)=>{
       const m=track.attach();
       if(track.kind!=="video")return add(screen,m);
@@ -166,7 +192,7 @@ async function enterLive(live,name){
       // Also fires when sharing is stopped from the browser's own bar
       .on(RoomEvent.LocalTrackUnpublished,pub=>{drop(pub.track);sync()})
       // A newcomer gets the questions and the poll already on screen
-      .on(RoomEvent.ParticipantConnected,p=>{note(p);draw();if(host)setTimeout(()=>{publish([p.identity]);sendPoll([p.identity])},1500)})
+      .on(RoomEvent.ParticipantConnected,p=>{note(p);draw();if(host)setTimeout(()=>{publish([p.identity]);sendPoll([p.identity]);if(doc)sendDoc([p.identity])},1500)})
       .on(RoomEvent.ParticipantDisconnected,draw)
       .on(RoomEvent.Disconnected,()=>{if(screen.isConnected){cleanup();toast("اللايف انتهى أو الاتصال فصل")}})
       .on(RoomEvent.DataReceived,receive);
@@ -206,6 +232,15 @@ async function enterLive(live,name){
         const a=el("a");a.href=URL.createObjectURL(new Blob(["\ufeff"+rows],{type:"text/csv"}));a.download="حضور-"+liveName(live.subject_id)+"-"+new Date().toISOString().slice(0,10)+".csv";a.click();
       };
       button(bar,"📋 كشف الحضور",download);
+      const viewer=panel("📄 عرض الملزمة"),pick=el("select"),nav=el("div",null,"doc-nav"),subjectName=db.subjects.find(x=>x.id===live.subject_id)?.name;
+      const pdfs=db.files.filter(f=>f.subject===subjectName&&f.path&&/\.pdf$/i.test(f.path));
+      pick.setAttribute("aria-label","الملزمة");
+      [{title:pdfs.length?"اختار ملزمة…":"مفيش ملفات PDF للمادة دي"},...pdfs].forEach(f=>{const o=el("option",f.title);o.value=f.path?sb.storage.from("files").getPublicUrl(f.path).data.publicUrl:"";add(pick,o)});
+      pick.onchange=()=>present(pick.value,1);
+      const flip=step=>()=>doc&&present(doc.url,doc.page+step);
+      button(nav,"السابق",flip(-1));pageLabel=el("span","—");add(nav,pageLabel);button(nav,"التالي",flip(1));
+      button(nav,"اقفل",()=>{pick.value="";pageLabel.textContent="—";return present("")});
+      viewer.box.replaceChildren(el("h3","📄 عرض الملزمة"),pick,nav);side.prepend(viewer.box);
       const end=async()=>{
         if(!confirm("تنهي اللايف للكل؟"))return;
         const stillOpen=async()=>(await openLives()).some(l=>l.id===live.id);
