@@ -772,3 +772,6 @@ main .card.file>div:first-child{overflow-wrap:break-word}
 .ai-msg{white-space:pre-wrap;padding:10px 12px;border-radius:14px;background:var(--surface-2);overflow-wrap:anywhere}
 .ai-msg.mine{background:var(--accent);color:var(--accent-contrast);align-self:flex-start}
 .ai-msg a{display:block;margin-top:6px;color:var(--accent);font-size:.85rem}
+
+.ai-box header{align-items:center}
+.ai-box header strong{flex:1}

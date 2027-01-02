@@ -1,10 +1,11 @@
-// Study assistant: students ask, admin prepares the PDFs
+// Study assistant "AI بيطري": students ask, admin prepares the PDFs
 const aiCall=async body=>{
   const {data,error}=await sb.functions.invoke("ask",{body});
   if(error)throw new Error((await error.context?.json?.().catch(()=>null))?.error||error.message);
   return data;
 };
-const aiFab=el("button",ADMIN?"🧠 جهّز الملازم":"🤖 اسأل","ai-fab");aiFab.type="button";document.body.append(aiFab);
+const aiFab=el("button",ADMIN?"🧠 جهّز الملازم":null,ADMIN?"ai-fab":"");aiFab.type="button";
+if(ADMIN)document.body.append(aiFab);
 
 if(ADMIN){
   aiFab.onclick=async()=>{
@@ -32,22 +33,41 @@ if(ADMIN){
     aiFab.disabled=false;aiFab.textContent="🧠 جهّز الملازم";
   };
 }else{
+  // The button sits in the bottom bar, between subjects and exams
+  aiFab.dataset.ar="AI بيطري";
+  aiFab.innerHTML='<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M11 2h2v3h5a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3h5V2Zm-2.5 9a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm7 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3ZM9 16v2h6v-2H9Z"/></svg><span>AI بيطري</span>';
+  const nav=document.getElementById("nav");nav.insertBefore(aiFab,nav.lastElementChild);
   let device;
   try{device=localStorage.getItem("aiDevice")||crypto.randomUUID();localStorage.setItem("aiDevice",device)}catch(e){device=crypto.randomUUID()}
-  const box=el("div",null,"ai-box"),log=el("div",null,"ai-log"),form=el("form"),input=el("input"),send=el("button","ابعت"),close=el("button","✕");
-  box.hidden=true;close.type="button";input.required=true;input.maxLength=500;input.placeholder="اسأل من ملازمك…";input.setAttribute("aria-label","سؤالك");
-  add(form,input,send);add(box,add(el("header"),el("strong","🤖 مساعد الملازم"),close),el("p","ممكن يغلط، راجع الصفحة المذكورة.","muted"),log,form);document.body.append(box);
-  aiFab.onclick=()=>{box.hidden=false;input.focus()};close.onclick=()=>box.hidden=true;
+  const WELCOME="أهلًا يا دكتور 👋\nأنا مساعدك في المذاكرة، اسألني في أي حاجة من ملازمك.\nوقبل ما نبدأ، تحية كبيرة للدكتور محمد فهمي المحص 👑، هو اللي صمم المنصة دي عشان مذاكرتك تبقى أسهل.\nادعيله دعوة حلوة، ويلا بينا نذاكر 📚";
+  const box=el("div",null,"ai-box"),log=el("div",null,"ai-log"),form=el("form"),input=el("input"),send=el("button","ابعت"),close=el("button","✕"),wipe=el("button","مسح المحادثة");
+  box.hidden=true;close.type=wipe.type="button";input.required=true;input.maxLength=500;input.placeholder="اسأل من ملازمك…";input.setAttribute("aria-label","سؤالك");
+  add(form,input,send);add(box,add(el("header"),el("strong","🤖 AI بيطري"),wipe,close),el("p","ممكن يغلط، راجع الصفحة المذكورة.","muted"),log,form);document.body.append(box);
+
+  // The conversation stays on this device until the student clears it
+  let chat=[];
+  try{chat=JSON.parse(localStorage.getItem("aiChat"))||[]}catch(e){}
+  const keep=()=>{try{localStorage.setItem("aiChat",JSON.stringify(chat.slice(-50)))}catch(e){}};
+  const answerInto=(bubble,m)=>{
+    bubble.textContent=m.a;
+    m.sources.forEach(s=>{const a=el("a",s.label);a.href=s.url;a.target="_blank";a.rel="noopener";add(bubble,a)});
+  };
+  const show=()=>{
+    log.replaceChildren(el("div",WELCOME,"ai-msg"));
+    chat.forEach(m=>{const bubble=el("div",null,"ai-msg");answerInto(bubble,m);add(log,el("div",m.q,"ai-msg mine"),bubble)});
+  };
+  show();
+  wipe.onclick=()=>{if(send.disabled)return;chat=[];keep();show()};
+  aiFab.onclick=()=>{box.hidden=false;log.scrollTop=log.scrollHeight;input.focus()};close.onclick=()=>box.hidden=true;
   form.onsubmit=async e=>{
-    e.preventDefault();const question=input.value.trim();if(!question)return;
+    e.preventDefault();const question=input.value.trim();if(!question||send.disabled)return;
     const bubble=el("div","بدوّر في الملازم…","ai-msg");add(log,el("div",question,"ai-msg mine"),bubble);input.value="";send.disabled=true;
     try{
       const r=await aiCall({question,device});
-      bubble.textContent=r.answer;
       // Show only the sources the answer actually cites
-      r.sources.filter(s=>r.answer.includes("["+s.n+"]")||r.answer.includes("("+s.n+")")).forEach(s=>{
-        const a=el("a","["+s.n+"] "+s.title+" · ص "+s.page);a.href=sb.storage.from("files").getPublicUrl(s.path).data.publicUrl+"#page="+s.page;a.target="_blank";a.rel="noopener";add(bubble,a);
-      });
+      const m={q:question,a:r.answer,sources:r.sources.filter(s=>r.answer.includes("["+s.n+"]")||r.answer.includes("("+s.n+")")).map(s=>({
+        label:"["+s.n+"] "+s.title+" · ص "+s.page,url:sb.storage.from("files").getPublicUrl(s.path).data.publicUrl+"#page="+s.page}))};
+      answerInto(bubble,m);chat.push(m);keep();
     }catch(err){bubble.textContent=err.message}
     send.disabled=false;log.scrollTop=log.scrollHeight;
   };
