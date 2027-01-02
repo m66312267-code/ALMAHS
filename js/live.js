@@ -162,6 +162,17 @@ async function enterLive(live,name){
       await refresh();beat=setInterval(refresh,60000);
       addEventListener("beforeunload",warn);addEventListener("pagehide",closing);
     }else{
+      const zoom=el("button","⛶ ملء الشاشة","stage-zoom");zoom.type="button";add(stage,zoom);
+      const setFull=on=>{stage.classList.toggle("full",on);zoom.textContent=on?"✕ تصغير":"⛶ ملء الشاشة"};
+      zoom.onclick=async()=>{
+        const on=!stage.classList.contains("full");setFull(on);
+        // iPhone has no element full screen, so the CSS class alone covers the page there
+        try{
+          if(on){await stage.requestFullscreen?.();await window.screen.orientation?.lock?.("landscape")}
+          else if(document.fullscreenElement)await document.exitFullscreen();
+        }catch(e){}
+      };
+      stage.onfullscreenchange=()=>{if(!document.fullscreenElement)setFull(false)};
       // Students leave as soon as the live is marked as ended
       beat=setInterval(()=>openLives().then(r=>{if(screen.isConnected&&!r.some(l=>l.id===live.id)){leave();toast("اللايف انتهى")}}).catch(()=>{}),5000);
       const form=el("form",null,"ask"),input=el("input"),submit=el("button","اسأل","primary");

@@ -744,3 +744,7 @@ main .card.file>div:first-child{overflow-wrap:break-word}
 .ask{display:flex;gap:8px;width:100%;max-width:560px}
 .ask input{flex:1;min-width:0;font:inherit;font-size:16px;color:var(--text);background:var(--surface-2);border:1px solid var(--border);border-radius:999px;padding:8px 14px}
 .room-panel li{flex-wrap:wrap}
+.room .stage{position:relative}
+.room button.stage-zoom{position:absolute;bottom:10px;inset-inline-end:10px;z-index:2;background:rgba(0,0,0,.65);color:#fff;border-color:rgba(255,255,255,.35)}
+.room .stage.full{position:fixed;inset:0;z-index:125;border:0;border-radius:0;aspect-ratio:auto;min-height:0}
+.room .stage.full video{width:100%;height:100%;max-height:100%}
