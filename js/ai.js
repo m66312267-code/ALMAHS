@@ -12,18 +12,22 @@ if(ADMIN){
     try{
       if(!window.pdfjsLib)await new Promise((done,fail)=>{const t=el("script");t.src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js";t.onload=done;t.onerror=fail;document.head.append(t)});
       pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
-      const files=db.files.filter(f=>f.path&&/\.pdf$/i.test(f.path)),empty=[];
+      const files=db.files.filter(f=>f.path&&/\.pdf$/i.test(f.path)),empty=[],bad=[];
       for(const [n,f] of files.entries()){
         aiFab.textContent="بجهّز "+(n+1)+" / "+files.length;
+        try{
         const pdf=await pdfjsLib.getDocument({url:sb.storage.from("files").getPublicUrl(f.path).data.publicUrl,isEvalSupported:false}).promise,parts=[];
         for(let page=1;page<=pdf.numPages;page++){
           const text=(await(await pdf.getPage(page)).getTextContent()).items.map(x=>x.str).join(" ").replace(/\s+/g," ").trim();
           for(let i=0;i<text.length&&text.length>40;i+=1300)parts.push({page,content:text.slice(i,i+1500)});
         }
         if(!parts.length){empty.push(f.title);continue}
-        for(let i=0;i<parts.length;i+=20)await aiCall({action:"index",file:f.id,first:i===0,parts:parts.slice(i,i+20)});
+        // Continue after what is already saved, so a second press costs nothing extra
+        const {count}=await aiCall({action:"count",file:f.id});
+        for(let i=count;i<parts.length;i+=20)await aiCall({action:"index",file:f.id,first:i===0,parts:parts.slice(i,i+20)});
+        }catch(e){console.error(f.title,e);bad.push(f.title)}
       }
-      toast(empty.length?"خلصت. ملفات صور من غير نص: "+empty.join("، "):"الملازم جاهزة");
+      toast(bad.length?"متجهزوش: "+bad.join("، ")+". دوس تاني بعد شوية":empty.length?"خلصت. ملفات صور من غير نص: "+empty.join("، "):"الملازم جاهزة");
     }catch(e){failed(e)}
     aiFab.disabled=false;aiFab.textContent="🧠 جهّز الملازم";
   };
