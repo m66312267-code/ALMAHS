@@ -99,12 +99,15 @@ async function enterLive(live,name){
         const actions=row(pollPanel.list,o+(pct===undefined?"":" — "+pct+"%"));
         if(!host&&!poll.done)button(actions,poll.mine===i?"✓ اختيارك":"اختار",async()=>{await send({t:"ans",id:poll.id,i},doctors());poll.mine=i;drawPoll()}).disabled=poll.mine!==undefined;
       });
+      if(host&&poll.done)button(row(pollPanel.list,""),"🗑️ مسح",clearPoll,"danger");
       if(host&&!poll.done)button(row(pollPanel.list,""),"إنهاء التصويت",()=>{
         poll.done=true;const n=poll.answers.size,all=[...poll.answers.values()];
         if(!poll.secret)poll.result=poll.opts.map((_,i)=>n?Math.round(all.filter(v=>v===i).length*100/n):0);
         drawPoll();return sendPoll();
       },"primary");
     };
+    // Once the poll is over the doctor may remove it from every screen
+    const clearPoll=()=>{poll=null;drawPoll();return send({t:"pollClear"}).catch(failed)};
     const sendPoll=to=>poll&&send({t:"poll",id:poll.id,q:poll.q,opts:poll.opts,done:poll.done,result:poll.result},to).catch(failed);
     const startPoll=(q,opts,secret)=>{poll={id:String(Date.now()),q,opts,secret,done:false,answers:new Map()};drawPoll();return sendPoll()};
     // The doctor's screen holds the questions and sends students only the shown ones
@@ -128,13 +131,21 @@ async function enterLive(live,name){
           shown=m.qs;draw();
           if(askBox){askBox.input.disabled=askBox.submit.disabled=!m.open;askBox.input.placeholder=m.open?"اكتب سؤالك…":"الدكتور قافل الأسئلة دلوقتي"}
         }
+        if(m.t==="pollClear"){poll=null;drawPoll()}
         if(m.t==="poll"){poll={...m,mine:poll?.id===m.id?poll.mine:undefined};drawPoll()}
         if(m.t==="got")toast("سؤالك وصل للدكتور");
       }
     };
     const syncs=[],sync=()=>syncs.forEach(f=>f());
     const control=(on,off,prop,method)=>{
-      const b=button(bar,on,async()=>{await me()[method](!me()[prop]);sync()});
+      const b=button(bar,on,async()=>{
+        try{await me()[method](!me()[prop])}
+        catch(e){
+          if(e.name!=="NotReadableError")throw e;
+          toast("الكاميرا أو المايك مشغولين في برنامج تاني، اقفله وجرّب تاني");
+        }
+        sync();
+      });
       const f=()=>{b.textContent=me()[prop]?off:on;b.classList.toggle("active",me()[prop])};
       syncs.push(f);return{b,f};
     };
